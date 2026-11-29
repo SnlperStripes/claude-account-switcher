@@ -63,6 +63,8 @@ type State struct {
 	Language string `json:"language,omitempty"`
 	// CLIFollow moves Claude Code in the terminal along on every switch.
 	CLIFollow bool `json:"cliFollow,omitempty"`
+	// NoNotifications turns the desktop notifications off.
+	NoNotifications bool `json:"noNotifications,omitempty"`
 }
 
 // switchCause says why a switch happened.
@@ -138,6 +140,9 @@ type switcher struct {
 	backoff map[string]time.Time
 	strikes map[string]int
 	cli     cliState
+	// notify shows a desktop notification; nil, as in -status, shows none.
+	notify func(notice)
+	watch  watch
 }
 
 func newSwitcher(dir string) *switcher {
@@ -312,8 +317,10 @@ func (s *switcher) check(ctx context.Context) (string, func() error) {
 	}
 	s.saveState()
 	target, cause := s.autoTarget(desktopRunning(), lastChat, time.Now())
+	notes := s.notices(target, time.Now())
 	s.mu.Unlock()
 	s.onChange()
+	s.send(notes)
 
 	switch {
 	case added && adding:
@@ -590,7 +597,12 @@ func (s *switcher) switchTo(uuid string, cause switchCause) error {
 		}
 		s.active = uuid
 		s.saveState()
+		var notes []notice
+		if cause != byHand {
+			notes = append(notes, s.switchNotice(target, cause, from, s.st.LastSwitch))
+		}
 		s.mu.Unlock()
+		s.send(notes)
 		s.followInCLI(*target)
 	}
 	return err
@@ -717,13 +729,15 @@ type snapshot struct {
 	Update    string
 	CLIFollow bool
 	CLINote   string
+	Notify    bool
 }
 
 func (s *switcher) snapshot() snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	snap := snapshot{Active: s.active, AutoSwitch: s.st.AutoSwitch, SpendWeekly: s.st.SpendWeekly, ModelLimit: s.st.ModelLimit, Threshold: s.st.Threshold,
-		Status: s.status, Note: s.autoNote(time.Now()), Busy: s.busy.Load(), CLIFollow: s.st.CLIFollow, CLINote: s.cli.note}
+		Status: s.status, Note: s.autoNote(time.Now()), Busy: s.busy.Load(), CLIFollow: s.st.CLIFollow, CLINote: s.cli.note,
+		Notify: !s.st.NoNotifications}
 	if !s.st.NoUpdateCheck && newerVersion(s.st.LatestVersion, version) {
 		snap.Update = s.st.LatestVersion
 	}
