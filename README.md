@@ -62,6 +62,8 @@ Three of those four steps are pure overhead, and the fourth is a guess.
 
 **Can switch on its own.** Off by default. Turn it on and the switcher moves Claude to the account with the most room left once the active one passes 96%, or 90, 94, 98 or any whole percentage you type in under Custom…. A second toggle moves it to an account whose weekly limit is about to reset mostly unused, so that usage is not lost.
 
+**Tells you when it matters.** A desktop notification when the active account is nearly full and nothing switches, when a limit resets and there is room again, after an automatic switch, and when an account got signed out. See [Notifications](#notifications).
+
 **Speaks Chinese.** When Windows, macOS or Linux shows Simplified Chinese first, the menu and windows are in Chinese too. See [Language](#language).
 
 ## Measured
@@ -165,6 +167,17 @@ Once it has moved to an account, it keeps using that week until the reset, even 
 After any automatic switch, from either toggle, the top of the menu says why for 12 hours, for example "Auto-switched at 03:12 to use up this account's week before it resets 18:00".
 
 </details>
+
+## Notifications
+
+The switcher tells you on the desktop when:
+
+- the active account is nearly full and Auto-switch is off or has nowhere to go, with the account that has the most room left,
+- the active account, or another one while the active one is full, has room again after a reset,
+- Auto-switch moved Claude to another account, and why,
+- an account got signed out and needs **Add account…** again.
+
+Each one comes once per change, not on every check. On Windows they show as notifications of the switcher's tray icon and follow Do not disturb. Turn them off with **Notifications** in the menu.
 
 ## Chats that were working
 

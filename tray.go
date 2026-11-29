@@ -25,6 +25,7 @@ type tray struct {
 	spend      *systray.MenuItem
 	model      *systray.MenuItem
 	cli        *systray.MenuItem
+	notify     *systray.MenuItem
 	thresholds []*systray.MenuItem
 	custom     *systray.MenuItem
 	add        *systray.MenuItem
@@ -79,6 +80,9 @@ func (t *tray) onReady() {
 			log.Printf("refresh start at login: %v", err)
 		}
 	}
+	t.notify = systray.AddMenuItemCheckbox(tr("Notifications", "通知"),
+		tr("Say when an account is nearly full or has room again, and when Auto-switch moved Claude",
+			"账号额度快用完或恢复时，以及自动切换后发出通知"), false)
 	t.autostart = systray.AddMenuItemCheckbox(tr("Start at login", "开机时启动"), "", autostartEnabled())
 	folder := systray.AddMenuItem(tr("Open data folder", "打开数据文件夹"), "")
 	quit := systray.AddMenuItem(tr("Quit", "退出"), "")
@@ -117,6 +121,8 @@ func (t *tray) onReady() {
 				t.s.setModelLimit(!t.model.Checked())
 			case <-t.cli.ClickedCh:
 				t.s.setCLIFollow(!t.cli.Checked())
+			case <-t.notify.ClickedCh:
+				t.s.setNotifications(!t.notify.Checked())
 			case <-t.add.ClickedCh:
 				go t.s.run(tr("Add account", "添加账号"), t.s.addAccount)
 			case <-t.importNow.ClickedCh:
@@ -150,6 +156,9 @@ func (t *tray) onReady() {
 			t.render()
 		}
 	}()
+	t.s.mu.Lock()
+	t.s.notify = func(n notice) { go showNotice(n) }
+	t.s.mu.Unlock()
 	t.s.onChange()
 	go t.loop()
 	go t.updateLoop()
@@ -240,6 +249,7 @@ func (t *tray) render() {
 	setChecked(t.spend, snap.SpendWeekly)
 	setChecked(t.model, snap.ModelLimit)
 	setChecked(t.cli, snap.CLIFollow)
+	setChecked(t.notify, snap.Notify)
 	for i, item := range t.thresholds {
 		setChecked(item, thresholds[i] == snap.Threshold)
 	}
