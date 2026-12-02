@@ -167,7 +167,7 @@ func (s *switcher) app() desktop {
 	if s.appDir != "" {
 		return desktop{dir: s.appDir}
 	}
-	return claudeDesktop()
+	return appData()
 }
 
 // saveState writes state.json. Callers hold s.mu.
@@ -208,7 +208,7 @@ func (s *switcher) tokenFor(uuid, active string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return accessToken(cache, uuid)
+	return readToken(cache, uuid)
 }
 
 // refresh notices sign-ins, keeps usage current and runs the auto switch.
@@ -316,7 +316,7 @@ func (s *switcher) check(ctx context.Context) (string, func() error) {
 		s.addingAt, s.status = time.Time{}, ""
 	}
 	s.saveState()
-	target, cause := s.autoTarget(desktopRunning(), lastChat, time.Now())
+	target, cause := s.autoTarget(appRunning(), lastChat, time.Now())
 	notes := s.notices(target, time.Now())
 	s.mu.Unlock()
 	s.onChange()
@@ -362,7 +362,7 @@ func (s *switcher) settleSignIn() {
 	s.mu.Lock()
 	since := s.signedInAt
 	s.mu.Unlock()
-	if since.IsZero() || !desktopRunning() {
+	if since.IsZero() || !appRunning() {
 		return
 	}
 	d := s.app()
@@ -371,7 +371,7 @@ func (s *switcher) settleSignIn() {
 	}
 	log.Printf("waiting for Claude to save the sign-in it made %s ago", time.Since(since).Round(time.Second))
 	// Once Claude is closed nothing more reaches the disk, waiting cannot help.
-	for desktopRunning() && !cookiesSaved(d, since, time.Now()) {
+	for appRunning() && !cookiesSaved(d, since, time.Now()) {
 		time.Sleep(500 * time.Millisecond)
 	}
 }
@@ -438,7 +438,11 @@ func (s *switcher) run(what string, f func() error) {
 	err := f()
 	s.busy.Store(false)
 	if err != nil {
-		s.setStatus(fmt.Sprintf(tr("%s failed: %v", "%s失败：%v"), what, err))
+		msg := fmt.Sprintf(tr("%s failed: %v", "%s失败：%v"), what, err)
+		if onlyStartFailed(err) {
+			msg = fmt.Sprintf(tr("%s done, but %v", "%s已完成，但 %v"), what, err)
+		}
+		s.setStatus(msg)
 		return
 	}
 	s.mu.Lock()
@@ -450,17 +454,43 @@ func (s *switcher) run(what string, f func() error) {
 	s.refresh(context.Background())
 }
 
+// startFailed is a restart that did what it was asked, but could not start
+// Claude again afterwards.
+type startFailed struct{ err error }
+
+func (e startFailed) Error() string {
+	return fmt.Sprintf(tr("Claude did not start again (%v). Start it yourself", "Claude 没有重新启动（%v），请自己启动它"), e.err)
+}
+
+func (e startFailed) Unwrap() error { return e.err }
+
+// onlyStartFailed reports whether a restart did its change and only the
+// start of Claude afterwards failed.
+func onlyStartFailed(err error) bool {
+	_, ok := err.(startFailed)
+	return ok
+}
+
+// notStarted adds a failed start of Claude to what restart returns.
+func notStarted(err, start error) error {
+	if err == nil {
+		return startFailed{start}
+	}
+	return fmt.Errorf(tr("%w. %w", "%w。%w"), err, startFailed{start})
+}
+
 // restart closes the app, runs change on its files and starts it again. If
-// change fails, the app files are put back as they were.
-func (s *switcher) restart(change func(active string) error) error {
+// change fails, the app files are put back as they were. Claude not starting
+// again is an error too, startFailed when the change itself went through.
+func (s *switcher) restart(change func(active string) error) (result error) {
 	// Claude's keep awake ends when it quits, and a computer that has been
 	// idle long enough would then sleep in the middle of the switch.
 	free := stayAwake()
 	s.settleSignIn()
-	restartExe, restartArgs := desktopRestartLaunch()
+	restartExe, restartArgs := restartLaunch()
 	quitAt := time.Now()
 	running := runningChats(projectsDir(), quitAt)
-	if err := quitDesktop(); err != nil {
+	if err := quitApp(); err != nil {
 		free()
 		return err
 	}
@@ -473,12 +503,12 @@ func (s *switcher) restart(change func(active string) error) error {
 		exe = restartExe
 	}
 	defer func() {
-		if err := startDesktop(exe, restartArgs...); err != nil {
-			s.setStatus(tr("Could not start Claude: ", "无法启动 Claude：") + err.Error())
+		if err := launchApp(exe, restartArgs...); err != nil {
+			result = notStarted(result, err)
 			free()
 			return
 		}
-		time.AfterFunc(awakeAfterStart, free)
+		freeLater(awakeAfterStart, free)
 	}()
 	bk, err := backup(s.app(), s.backupsDir())
 	if err != nil {
@@ -500,7 +530,7 @@ func (s *switcher) restart(change func(active string) error) error {
 // stayAwake keeps the computer awake until the returned func is called. If
 // that fails, the switch goes on anyway.
 func stayAwake() func() {
-	free, err := holdAwake("Switching Claude accounts")
+	free, err := keepAwake("Switching Claude accounts")
 	if err != nil {
 		log.Printf("keep the computer awake: %v", err)
 		return func() {}
@@ -524,7 +554,7 @@ func (s *switcher) askResume(quitAt time.Time, running map[string]bool) {
 	if len(cut) == 0 {
 		return
 	}
-	keep := chooseResume(a.label(), cut, resumeWait)
+	keep := chooseChats(a.label(), cut, resumeWait)
 	n := 0
 	for i, c := range cut {
 		if keep[i] {
@@ -581,7 +611,9 @@ func (s *switcher) switchTo(uuid string, cause switchCause) error {
 		s.importTasks(active, target)
 		return err
 	})
-	if err == nil {
+	// Claude not starting again does not undo the switch: it is signed in
+	// to the target when it starts.
+	if err == nil || onlyStartFailed(err) {
 		s.mu.Lock()
 		s.st.LastSwitch = time.Now()
 		s.st.LastCause, s.st.LastFrom = cause, from
@@ -617,7 +649,7 @@ func (s *switcher) addAccount() error {
 		}
 		return clearSignIn(s.app())
 	})
-	if err == nil {
+	if err == nil || onlyStartFailed(err) {
 		s.mu.Lock()
 		s.addingAt = time.Now()
 		s.mu.Unlock()
