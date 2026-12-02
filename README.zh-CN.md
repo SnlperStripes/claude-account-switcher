@@ -238,7 +238,7 @@ Claude 的数据目录因系统和安装方式而异：
 
 | 数据 | 位置 | 切换器的处理方式 |
 | --- | --- | --- |
-| 登录 Token | `config.json` 中的 `oauth:tokenCacheV2`、`oauth:tokenCache`、`lastKnownAccountUuid` | 保存和恢复这三个字段，其他字段不动 |
+| 登录 Token | `config.json` 中的 `oauth:tokenCacheV2`、`oauth:tokenCache`、`lastKnownAccountUuid` | 保存和恢复这三个字段，其他字段不动。如果 `config.json` 或 Claude 留在 `config.json.journal` 中的最后一次保存里还有别的 Token 缓存（`oauth:tokenCache…`，Claude 更新后可能会新增），切换会取消。Claude 其他的 `oauth:` 状态保持原样 |
 | 网页登录会话 | `Network/Cookies`，部分版本位于数据目录根部 | Claude 关闭后保存和恢复该文件及其 journal 文件 |
 | 聊天列表 | `claude-code-sessions/<account>/<organization>/local_<id>.json` | 补充缺失条目，更新较旧的条目，从不删除 |
 | 已删除聊天 | 条目旁的 `deleted_<id>` | 读取这些标记，已删除的聊天不会被重新导入 |
