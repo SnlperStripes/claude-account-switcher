@@ -139,7 +139,10 @@ type switcher struct {
 	// After a 429, an account is not asked again before its backoff ends.
 	backoff map[string]time.Time
 	strikes map[string]int
-	cli     cliState
+	// After an auto switch fails, for example because Claude would not quit,
+	// none is tried again before this. Each try restarts Claude.
+	autoPause time.Time
+	cli       cliState
 	// notify shows a desktop notification; nil, as in -status, shows none.
 	notify func(notice)
 	watch  watch
@@ -167,7 +170,7 @@ func (s *switcher) app() desktop {
 	if s.appDir != "" {
 		return desktop{dir: s.appDir}
 	}
-	return claudeDesktop()
+	return appData()
 }
 
 // saveState writes state.json. Callers hold s.mu.
@@ -208,7 +211,7 @@ func (s *switcher) tokenFor(uuid, active string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return accessToken(cache, uuid)
+	return readToken(cache, uuid)
 }
 
 // refresh notices sign-ins, keeps usage current and runs the auto switch.
@@ -316,7 +319,7 @@ func (s *switcher) check(ctx context.Context) (string, func() error) {
 		s.addingAt, s.status = time.Time{}, ""
 	}
 	s.saveState()
-	target, cause := s.autoTarget(desktopRunning(), lastChat, time.Now())
+	target, cause := s.autoTarget(appRunning(), lastChat, time.Now())
 	notes := s.notices(target, time.Now())
 	s.mu.Unlock()
 	s.onChange()
@@ -327,7 +330,7 @@ func (s *switcher) check(ctx context.Context) (string, func() error) {
 		// A fresh sign-in: restart once so the chats of the other accounts show up.
 		return tr("Importing chats", "导入聊天"), s.importChats
 	case target != nil:
-		return tr("Auto switch", "自动切换"), func() error { return s.switchTo(target.UUID, cause) }
+		return tr("Auto switch", "自动切换"), func() error { return s.autoSwitch(target.UUID, cause) }
 	}
 	return "", nil
 }
@@ -362,7 +365,7 @@ func (s *switcher) settleSignIn() {
 	s.mu.Lock()
 	since := s.signedInAt
 	s.mu.Unlock()
-	if since.IsZero() || !desktopRunning() {
+	if since.IsZero() || !appRunning() {
 		return
 	}
 	d := s.app()
@@ -371,7 +374,7 @@ func (s *switcher) settleSignIn() {
 	}
 	log.Printf("waiting for Claude to save the sign-in it made %s ago", time.Since(since).Round(time.Second))
 	// Once Claude is closed nothing more reaches the disk, waiting cannot help.
-	for desktopRunning() && !cookiesSaved(d, since, time.Now()) {
+	for appRunning() && !cookiesSaved(d, since, time.Now()) {
 		time.Sleep(500 * time.Millisecond)
 	}
 }
@@ -381,7 +384,7 @@ func (s *switcher) settleSignIn() {
 // lastChat is when a chat was last active. Callers hold s.mu.
 func (s *switcher) autoTarget(running bool, lastChat, now time.Time) (*Account, switchCause) {
 	cur := s.account(s.active)
-	if !running || cur == nil || cur.Usage == nil || now.Sub(cur.Usage.CheckedAt) > activeFresh || now.Sub(s.st.LastSwitch) < autoCooldown {
+	if !running || cur == nil || cur.Usage == nil || now.Sub(cur.Usage.CheckedAt) > activeFresh || now.Sub(s.st.LastSwitch) < autoCooldown || now.Before(s.autoPause) {
 		return nil, byHand
 	}
 	model := s.st.ModelLimit
@@ -437,6 +440,9 @@ func (s *switcher) run(what string, f func() error) {
 	}
 	err := f()
 	s.busy.Store(false)
+	if errors.Is(err, errNotDue) {
+		return // nothing was tried, the menu stays as it is
+	}
 	if err != nil {
 		s.setStatus(fmt.Sprintf(tr("%s failed: %v", "%s失败：%v"), what, err))
 		return
@@ -457,10 +463,10 @@ func (s *switcher) restart(change func(active string) error) error {
 	// idle long enough would then sleep in the middle of the switch.
 	free := stayAwake()
 	s.settleSignIn()
-	restartExe, restartArgs := desktopRestartLaunch()
+	restartExe, restartArgs := restartLaunch()
 	quitAt := time.Now()
 	running := runningChats(projectsDir(), quitAt)
-	if err := quitDesktop(); err != nil {
+	if err := quitApp(); err != nil {
 		free()
 		return err
 	}
@@ -473,12 +479,12 @@ func (s *switcher) restart(change func(active string) error) error {
 		exe = restartExe
 	}
 	defer func() {
-		if err := startDesktop(exe, restartArgs...); err != nil {
+		if err := launchApp(exe, restartArgs...); err != nil {
 			s.setStatus(tr("Could not start Claude: ", "无法启动 Claude：") + err.Error())
 			free()
 			return
 		}
-		time.AfterFunc(awakeAfterStart, free)
+		freeLater(awakeAfterStart, free)
 	}()
 	bk, err := backup(s.app(), s.backupsDir())
 	if err != nil {
@@ -500,7 +506,7 @@ func (s *switcher) restart(change func(active string) error) error {
 // stayAwake keeps the computer awake until the returned func is called. If
 // that fails, the switch goes on anyway.
 func stayAwake() func() {
-	free, err := holdAwake("Switching Claude accounts")
+	free, err := keepAwake("Switching Claude accounts")
 	if err != nil {
 		log.Printf("keep the computer awake: %v", err)
 		return func() {}
@@ -524,7 +530,7 @@ func (s *switcher) askResume(quitAt time.Time, running map[string]bool) {
 	if len(cut) == 0 {
 		return
 	}
-	keep := chooseResume(a.label(), cut, resumeWait)
+	keep := chooseChats(a.label(), cut, resumeWait)
 	n := 0
 	for i, c := range cut {
 		if keep[i] {
@@ -546,8 +552,37 @@ func (s *switcher) saveActive(active string) error {
 	return saveProfile(s.app(), s.profileDir(active))
 }
 
+// errNotDue is an automatic switch that was no longer due when its turn came.
+var errNotDue = errors.New("auto switch no longer due")
+
+// autoSwitch makes an automatic switch that check found due, once it has
+// its turn to run. Another switch may have run in between: one that failed
+// and paused Auto-switch, or one that made this one pointless. So it looks
+// again first, and does nothing unless the same switch is still due.
+func (s *switcher) autoSwitch(uuid string, cause switchCause) error {
+	lastChat := lastChatWrite(s.app().sessionsDir())
+	running := appRunning()
+	s.mu.Lock()
+	target, now := s.autoTarget(running, lastChat, time.Now())
+	s.mu.Unlock()
+	if target == nil || target.UUID != uuid || now != cause {
+		log.Print("auto switch no longer due, not tried")
+		return errNotDue
+	}
+	return s.switchTo(uuid, cause)
+}
+
 // switchTo signs the app in as uuid, for the reason in cause.
-func (s *switcher) switchTo(uuid string, cause switchCause) error {
+func (s *switcher) switchTo(uuid string, cause switchCause) (err error) {
+	// An automatic switch that fails for any reason is not tried again for a
+	// while: each try can restart Claude.
+	defer func() {
+		if err != nil && cause != byHand {
+			s.mu.Lock()
+			s.autoPause = time.Now().Add(autoCooldown)
+			s.mu.Unlock()
+		}
+	}()
 	s.mu.Lock()
 	target := s.account(uuid)
 	from := s.active
@@ -565,7 +600,7 @@ func (s *switcher) switchTo(uuid string, cause switchCause) error {
 		return fmt.Errorf(tr("no saved sign-in for %s, use Add account", "没有 %s 的已保存登录，请使用“添加账号”"), target.label())
 	}
 	s.setStatus(fmt.Sprintf(tr("Switching to %s…", "正在切换到 %s…"), target.label()))
-	err := s.restart(func(active string) error {
+	err = s.restart(func(active string) error {
 		if active == uuid {
 			return nil
 		}
