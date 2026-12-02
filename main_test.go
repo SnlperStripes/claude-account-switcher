@@ -14,8 +14,8 @@ import (
 	"time"
 )
 
-// logRotationLimit mirrors the condition in setupLog (main.go:79): an
-// existing log is started over once it grows past 1 << 20 bytes.
+// logRotationLimit mirrors the condition in startLogOver: an existing log is
+// started over once it grows past 1 << 20 bytes.
 const logRotationLimit = 1 << 20
 
 func preserveLogger(t *testing.T) {
@@ -67,7 +67,9 @@ func TestSetupLogKeepsCrashes(t *testing.T) {
 	}
 }
 
-func TestSetupLogStartsOverAfterLimit(t *testing.T) {
+// The tray starts a long log over once it holds the lock, and the log it
+// already opened goes on at the start of the emptied file.
+func TestStartLogOverAfterLimit(t *testing.T) {
 	preserveLogger(t)
 
 	path := filepath.Join(t.TempDir(), "switcher.log")
@@ -80,6 +82,7 @@ func TestSetupLogStartsOverAfterLimit(t *testing.T) {
 	}
 
 	setupTestLog(t, path)
+	startLogOver(path)
 	log.Print("entry after rotation")
 
 	got, err := os.ReadFile(path)
@@ -91,6 +94,105 @@ func TestSetupLogStartsOverAfterLimit(t *testing.T) {
 	}
 	if !strings.Contains(string(got), "entry after rotation") {
 		t.Errorf("log does not contain the entry written after rotation: %q", got)
+	}
+}
+
+// Every run opens the log before it knows whether a tray is running: -status,
+// which also prints it, -json, and a second tray start that will find the
+// first one holding the lock. None of them may start a long log over, or it
+// would wipe the running tray's lines. Each runs as a child process, the way
+// it would for real.
+func TestSetupLogKeepsLongLog(t *testing.T) {
+	if path := os.Getenv("SWITCHER_LONG_LOG"); path != "" {
+		setupLog(path, os.Getenv("SWITCHER_LOG_CONSOLE") == "yes")
+		log.Print("entry from a run without the lock")
+		os.Exit(0)
+	}
+
+	for _, console := range []string{"yes", "no"} {
+		path := filepath.Join(t.TempDir(), "switcher.log")
+		old := bytes.Repeat([]byte("tray log line\n"), logRotationLimit/len("tray log line\n")+1)
+		if err := os.WriteFile(path, old, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(os.Args[0], "-test.run=^TestSetupLogKeepsLongLog$")
+		cmd.Env = append(os.Environ(), "SWITCHER_LONG_LOG="+path, "SWITCHER_LOG_CONSOLE="+console)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("child process: %v\n%s", err, out)
+		}
+
+		got, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.HasPrefix(got, old) {
+			t.Errorf("console %s: the log was started over (size %d)", console, len(got))
+		}
+		if !strings.Contains(string(got), "entry from a run without the lock") {
+			t.Errorf("console %s: the run's entry is missing from the log", console)
+		}
+	}
+}
+
+// longLog writes a log past the size at which it is started over.
+func longLog(t *testing.T, path string) {
+	t.Helper()
+	write(t, path, strings.Repeat("x", logRotationLimit+1))
+}
+
+func logSize(t *testing.T, path string) int64 {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info.Size()
+}
+
+// The tray starts a long log over only once it holds the lock. A second
+// start that finds a tray running leaves that tray's log alone.
+func TestTrayStartsLogOverOnlyWithLock(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "switcher.log")
+	longLog(t, path)
+
+	tray := listenOn(t, "127.0.0.1:0")
+	defer tray.Close()
+	go serveInstance(tray, func() {}) // a running tray of this version stays
+	if _, ok := lockTray("tcp", tray.Addr().String(), path); ok {
+		t.Fatal("took the lock from a running tray")
+	}
+	if logSize(t, path) <= logRotationLimit {
+		t.Fatal("a second start emptied the running tray's log")
+	}
+
+	lock, ok := lockTray("tcp", freeAddr(t), path)
+	if !ok {
+		t.Fatal("did not take a free lock")
+	}
+	lock.Close()
+	if logSize(t, path) != 0 {
+		t.Fatal("the tray holding the lock did not start the long log over")
+	}
+}
+
+// -status starts a long log over when it finds no tray, which would
+// otherwise never happen while only -status runs. With a tray running, the
+// log is the tray's.
+func TestStatusStartsLogOverWithoutTray(t *testing.T) {
+	tray := listenOn(t, "127.0.0.1:0")
+	defer tray.Close()
+	s := newSwitcher(t.TempDir())
+	longLog(t, logFile(s.dir))
+	startStatus(s, "tcp", tray.Addr().String())
+	if logSize(t, logFile(s.dir)) <= logRotationLimit {
+		t.Fatal("-status emptied the running tray's log")
+	}
+
+	s = newSwitcher(t.TempDir())
+	longLog(t, logFile(s.dir))
+	startStatus(s, "tcp", freeAddr(t))
+	if logSize(t, logFile(s.dir)) != 0 {
+		t.Fatal("-status without a tray did not start the long log over")
 	}
 }
 
@@ -401,6 +503,7 @@ func TestSetupLogKeepsFileBelowLimit(t *testing.T) {
 	}
 
 	setupTestLog(t, path)
+	startLogOver(path)
 	log.Print("entry appended below limit")
 
 	got, err := os.ReadFile(path)

@@ -371,7 +371,7 @@ macOS 通用版本已通过 CI 构建，但尚未在真实 Mac 上测试。欢�
 ## 故障排除
 
 **日志在哪里？**
-切换器在数据文件夹 `~/.claude-account-switcher`（Windows 上为 `%USERPROFILE%\.claude-account-switcher`）中写入 `switcher.log`。托盘菜单中的“打开数据文件夹”会打开该文件夹。启动时如果日志超过 1 MB，会重新开始记录。
+切换器在数据文件夹 `~/.claude-account-switcher`（Windows 上为 `%USERPROFILE%\.claude-account-switcher`）中写入 `switcher.log`。托盘菜单中的“打开数据文件夹”会打开该文件夹。日志超过 1 MB 时，托盘程序启动时会重新开始记录；托盘程序没有运行时，运行 `-status` 或 `-json` 也会这样做。托盘程序运行时，`-status`、`-json` 以及再次启动只会在日志末尾追加，托盘程序写下的内容会保留。
 
 **如何一眼看到所有账号？**
 运行 `claude-account-switcher -status`。它为每个已保存账号打印一行，包含 5 小时和每周用量，用 `*` 标出当前登录的账号，然后退出。它只报告，到期的切换仍由托盘程序执行。托盘程序运行时，`state.json` 由托盘程序负责，`-status` 不会写入它。托盘程序没有运行时，`-status` 只把取到的用量写入其中，下次运行就不必马上重新查询。
