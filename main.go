@@ -129,11 +129,25 @@ func statusJSON(snap snapshot, now time.Time) ([]byte, error) {
 	return json.MarshalIndent(report, "", "  ")
 }
 
+// startStatus readies s for a -status run, with the single-instance lock at
+// addr. A running tray owns state.json and saves it on every change, so
+// -status leaves the file alone then. Without a tray, -status adds the usage
+// it fetched, so the next run does not ask the server again too soon. The
+// tray is looked for now and again at each save: one that ran now may have
+// changed the file before it quit, and one that starts meanwhile owns the
+// file from then on.
+func startStatus(s *switcher, network, addr string) {
+	trayAtStart := trayRunning(network, addr)
+	s.ownsState = func() bool { return !trayAtStart && !trayRunning(network, addr) }
+}
+
 // printStatus checks once and prints what the menu would show. It only reports:
 // a switch that is due is left to the tray.
 func printStatus(s *switcher, asJSON bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	network, addr := instanceAddress()
+	startStatus(s, network, addr)
 	s.check(ctx)
 	snap := s.snapshot()
 	if asJSON {

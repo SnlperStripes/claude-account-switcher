@@ -375,7 +375,7 @@ The menu says so when a new version is out; click it and the switcher updates it
 The switcher writes `switcher.log` in its data folder, `~/.claude-account-switcher` (`%USERPROFILE%\.claude-account-switcher` on Windows). **Open data folder** in the tray menu opens that folder. When the log is larger than 1 MB at start, it starts over.
 
 **How do I see every account at a glance?**
-Run `claude-account-switcher -status`. It prints one line per saved account with its 5-hour and weekly usage, marks the signed-in account with `*`, and exits. It only reports; a switch that is due is left to the tray.
+Run `claude-account-switcher -status`. It prints one line per saved account with its 5-hour and weekly usage, marks the signed-in account with `*`, and exits. It only reports; a switch that is due is left to the tray. While the tray is running, `-status` saves nothing to `state.json`, since the tray owns it. Without the tray, it adds only the usage it fetched to it, so the next run does not ask again too soon.
 
 **A switch failed after a Claude update.**
 Before a switch, the switcher copies `config.json` and the cookie store into the `backups/` folder in the data folder. If the change to Claude's files fails, it restores that backup and shows the error at the top of the tray menu. The same error is in `switcher.log`. The last 10 backups are kept.

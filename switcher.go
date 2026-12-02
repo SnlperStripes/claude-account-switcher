@@ -143,6 +143,10 @@ type switcher struct {
 	// notify shows a desktop notification; nil, as in -status, shows none.
 	notify func(notice)
 	watch  watch
+	// ownsState is nil in the tray, which owns state.json. -status sets it to
+	// say whether it may add the usage it fetched to the file: only while no
+	// tray runs.
+	ownsState func() bool
 }
 
 func newSwitcher(dir string) *switcher {
@@ -171,11 +175,49 @@ func (s *switcher) app() desktop {
 }
 
 // saveState writes state.json. Callers hold s.mu.
+//
+// -status saves only while no tray runs, and even then only adds the usage
+// it fetched to the file as it is now. A tray may have started, saved a
+// setting and quit again since -status read the file, and -status must not
+// write that setting back.
 func (s *switcher) saveState() {
-	data, _ := json.MarshalIndent(s.st, "", "  ")
+	st := s.st
+	if s.ownsState != nil {
+		var ok bool
+		if !s.ownsState() {
+			return
+		}
+		if st, ok = s.withFetchedUsage(); !ok {
+			return
+		}
+	}
+	data, _ := json.MarshalIndent(st, "", "  ")
 	if err := writeFileAtomic(s.statePath(), data); err != nil {
 		log.Printf("save state: %v", err)
 	}
+}
+
+// withFetchedUsage returns state.json as it is now, with this run's usage
+// in place of older usage of the same account. Accounts and settings stay
+// as the file has them. Without a state.json yet it is this run's state, as
+// nothing can be lost then. ok is false when the file cannot be read.
+// Callers hold s.mu.
+func (s *switcher) withFetchedUsage() (State, bool) {
+	data, err := os.ReadFile(s.statePath())
+	if errors.Is(err, os.ErrNotExist) {
+		return s.st, true
+	}
+	var st State
+	if err != nil || json.Unmarshal(data, &st) != nil {
+		return State{}, false
+	}
+	for _, a := range st.Accounts {
+		mine := s.account(a.UUID)
+		if mine != nil && mine.Usage != nil && (a.Usage == nil || mine.Usage.CheckedAt.After(a.Usage.CheckedAt)) {
+			a.Usage = mine.Usage
+		}
+	}
+	return st, true
 }
 
 func (s *switcher) setStatus(msg string) {
