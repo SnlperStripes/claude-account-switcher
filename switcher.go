@@ -556,7 +556,13 @@ func (s *switcher) restart(change func(active string) error) (result error) {
 	if restartExe != "" {
 		exe = restartExe
 	}
+	launch := true
 	defer func() {
+		if !launch {
+			// Claude stays closed, and nothing is left to keep awake for.
+			free()
+			return
+		}
 		if err := launchApp(exe, restartArgs...); err != nil {
 			result = notStarted(result, err)
 			free()
@@ -568,13 +574,35 @@ func (s *switcher) restart(change func(active string) error) (result error) {
 	if err != nil {
 		return fmt.Errorf(tr("backup: %w", "备份：%w"), err)
 	}
-	active, err := s.app().activeAccount()
+	applied, err := settleJournal(s.app(), func() bool { return !appRunning() })
+	if applied {
+		log.Print("applied the settings Claude saved last before it quit")
+	}
+	var active string
+	if err == nil {
+		active, err = s.app().activeAccount()
+	}
+	// The change writes Claude's live files, so Claude must still be closed,
+	// also when there was no journal to look at.
+	if err == nil && appRunning() {
+		err = errSettingsChanged
+	}
+	// Putting the backup back after a journal called the switch off before it
+	// applied anything, or after Claude was found running again, could only
+	// write over what that Claude saved meanwhile.
+	putBack := err == nil || (applied && !errors.Is(err, errSettingsChanged))
 	if err == nil {
 		err = change(active)
 	}
-	if err != nil {
+	if err != nil && putBack {
 		if rerr := restoreBackup(s.app(), bk); rerr != nil {
+			// Claude's sign-in may now be half one account's and half the
+			// other's. Starting Claude on it could lose more, so it stays
+			// closed until someone looks.
+			launch = false
 			log.Printf("restore backup %s: %v", bk, rerr)
+			return fmt.Errorf(tr("%w. Putting Claude's files back failed too (%v), so Claude was not started again. Its files from before the switch are in %s",
+				"%w。放回 Claude 的文件也失败了（%v），因此没有重新启动 Claude。切换前的文件保存在 %s"), err, rerr, bk)
 		}
 	}
 	s.askResume(quitAt, running)
