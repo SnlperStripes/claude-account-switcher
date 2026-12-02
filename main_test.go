@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"log"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -261,6 +262,132 @@ func TestStatusJSONLeavesOutUnsetResetTimes(t *testing.T) {
 	}
 	if !strings.Contains(string(data), `"weeklyReset": "2026-11-21T07:00:00Z"`) {
 		t.Errorf("the weekly reset time is missing:\n%s", data)
+	}
+}
+
+// listenOn holds the single-instance lock at addr, as a running tray does.
+func listenOn(t *testing.T, addr string) net.Listener {
+	t.Helper()
+	l, err := net.Listen("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
+// freeAddr is a loopback address that nothing holds.
+func freeAddr(t *testing.T) string {
+	l := listenOn(t, "127.0.0.1:0")
+	defer l.Close()
+	return l.Addr().String()
+}
+
+const (
+	// statusRead is state.json as a -status run reads it at its start.
+	statusRead = `{"accounts":[{"uuid":"a","usage":{"session":5,"weekly":10,"checkedAt":"2026-12-01T10:00:00Z"}}],"threshold":96}`
+	// traySaved is state.json after a tray turned Auto-switch on and added
+	// an account while -status was fetching usage.
+	traySaved = `{"accounts":[{"uuid":"a","usage":{"session":5,"weekly":10,"checkedAt":"2026-12-01T10:00:00Z"}},{"uuid":"b"}],"autoSwitch":true,"threshold":96}`
+)
+
+// statusRun is a -status run in a temp folder with the lock at addr. It read
+// statusRead at its start and then fetched newer usage for account a.
+func statusRun(t *testing.T, addr string) *switcher {
+	t.Helper()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "state.json"), statusRead)
+	s := newSwitcher(dir)
+	startStatus(s, "tcp", addr)
+	s.account("a").Usage = &Usage{Session: 20, Weekly: 40, CheckedAt: time.Date(2026, 12, 1, 10, 5, 0, 0, time.UTC)}
+	return s
+}
+
+// saveStatus saves state.json as check does at its end and returns the file.
+func saveStatus(t *testing.T, s *switcher) string {
+	t.Helper()
+	s.mu.Lock()
+	s.saveState()
+	s.mu.Unlock()
+	return read(t, s.statePath())
+}
+
+func parseState(t *testing.T, data string) State {
+	t.Helper()
+	var st State
+	if err := json.Unmarshal([]byte(data), &st); err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+// -status may run while the tray is running, and the tray owns state.json
+// then. Without a tray, -status adds the usage it fetched.
+func TestStatusSavesStateOnlyWithoutTray(t *testing.T) {
+	// A tray holds the lock when -status starts: -status leaves the file
+	// alone, even after the tray quit, which may have saved it last.
+	tray := listenOn(t, "127.0.0.1:0")
+	s := statusRun(t, tray.Addr().String())
+	write(t, s.statePath(), traySaved)
+	if got := saveStatus(t, s); got != traySaved {
+		t.Fatalf("-status saved state.json while the tray ran:\n%s", got)
+	}
+	tray.Close()
+	if got := saveStatus(t, s); got != traySaved {
+		t.Fatalf("-status saved state.json after the tray quit:\n%s", got)
+	}
+
+	// No tray: -status adds the usage it fetched.
+	addr := freeAddr(t)
+	s = statusRun(t, addr)
+	if st := parseState(t, saveStatus(t, s)); st.Accounts[0].Usage.Weekly != 40 {
+		t.Fatalf("-status without a tray did not save its usage: %+v", st.Accounts[0].Usage)
+	}
+
+	// A tray that starts meanwhile owns the file from then on.
+	tray = listenOn(t, addr)
+	defer tray.Close()
+	write(t, s.statePath(), traySaved)
+	if got := saveStatus(t, s); got != traySaved {
+		t.Fatalf("-status saved state.json over a tray that started meanwhile:\n%s", got)
+	}
+}
+
+// A tray can start, save a setting and quit while -status fetches usage, so
+// -status finds no tray either time it looks. It then adds only its usage to
+// state.json as the tray left it, and writes back nothing else it read.
+func TestStatusAddsOnlyItsUsage(t *testing.T) {
+	addr := freeAddr(t)
+	s := statusRun(t, addr) // no tray as -status starts
+	tray := listenOn(t, addr)
+	write(t, s.statePath(), traySaved)
+	tray.Close() // the tray quit before -status saves
+	st := parseState(t, saveStatus(t, s))
+	if !st.AutoSwitch || len(st.Accounts) != 2 {
+		t.Fatalf("-status wrote back the state it read at its start: %+v", st)
+	}
+	if u := st.Accounts[0].Usage; u == nil || u.Weekly != 40 {
+		t.Fatalf("-status did not add the usage it fetched: %+v", u)
+	}
+
+	// Usage saved after -status fetched its own stays.
+	newer := `{"accounts":[{"uuid":"a","usage":{"weekly":70,"checkedAt":"2026-12-01T10:09:00Z"}}],"threshold":96}`
+	write(t, s.statePath(), newer)
+	if st := parseState(t, saveStatus(t, s)); st.Accounts[0].Usage.Weekly != 70 {
+		t.Fatalf("-status replaced newer usage with its own: %+v", st.Accounts[0].Usage)
+	}
+
+	// A state.json that cannot be read is left alone.
+	write(t, s.statePath(), "{broken")
+	if got := saveStatus(t, s); got != "{broken" {
+		t.Fatalf("-status wrote over a state.json it could not read:\n%s", got)
+	}
+
+	// Without a state.json yet, nothing can be lost: -status saves what it has.
+	if err := os.Remove(s.statePath()); err != nil {
+		t.Fatal(err)
+	}
+	if st := parseState(t, saveStatus(t, s)); len(st.Accounts) != 1 || st.Accounts[0].Usage.Weekly != 40 {
+		t.Fatalf("-status did not start state.json: %+v", st)
 	}
 }
 
