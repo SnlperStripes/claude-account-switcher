@@ -227,6 +227,44 @@ func TestAutoTargetModelLimit(t *testing.T) {
 	}
 }
 
+// An account whose usage answer reports no limit at all reads as 0% used,
+// but nothing was measured. Auto-switch does not pick it over an account
+// with measured room, nor go there when it is the only other one.
+func TestAutoTargetSkipsAccountWithoutLimits(t *testing.T) {
+	now := time.Now()
+	idle := now.Add(-time.Hour)
+	var b usageBody
+	if err := json.Unmarshal([]byte(`{}`), &b); err != nil {
+		t.Fatal(err)
+	}
+	s := &switcher{st: State{AutoSwitch: true, Threshold: 96}, active: "a"}
+	full := &Account{UUID: "a", Usage: &Usage{Session: 97, Weekly: 50, CheckedAt: now}}
+	unmeasured := &Account{UUID: "b", Usage: b.usage(now)}
+	roomy := &Account{UUID: "c", Usage: &Usage{Session: 40, Weekly: 60, CheckedAt: now}}
+
+	s.st.Accounts = []*Account{full, unmeasured, roomy}
+	if got, _ := s.autoTarget(true, idle, now); got != roomy {
+		t.Fatalf("picked %v, want c with measured room", got)
+	}
+	s.st.Accounts = []*Account{full, unmeasured}
+	if got, _ := s.autoTarget(true, idle, now); got != nil {
+		t.Fatalf("switched to %s, which reports no limit", got.UUID)
+	}
+	if n := s.fullNotice(full, now); !strings.Contains(n.body, "No other account has room left.") {
+		t.Fatalf("notice names an account without a limit as having room: %q", n.body)
+	}
+
+	// A model's weekly limit is measured too, once Auto-switch counts it.
+	unmeasured.Usage.Model, unmeasured.Usage.ModelName = 20, "Fable"
+	if got, _ := s.autoTarget(true, idle, now); got != nil {
+		t.Fatalf("switched to %s on a model limit the toggle does not count", got.UUID)
+	}
+	s.st.ModelLimit = true
+	if got, _ := s.autoTarget(true, idle, now); got != unmeasured {
+		t.Fatalf("picked %v, want b with room in its model limit", got)
+	}
+}
+
 func TestUsageTextShowsModelLimit(t *testing.T) {
 	now := time.Date(2026, 10, 6, 12, 0, 0, 0, time.Local)
 	reset := now.Add(2 * 24 * time.Hour)
