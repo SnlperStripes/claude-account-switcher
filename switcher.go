@@ -459,10 +459,16 @@ func (s *switcher) restart(change func(active string) error) error {
 	s.settleSignIn()
 	restartExe, restartArgs := restartLaunch()
 	quitAt := time.Now()
-	running := runningChats(projectsDir(), quitAt)
+	running, ends := chatsAtWork(projectsDir(), quitAt)
 	if err := quitApp(); err != nil {
 		free()
 		return err
+	}
+	// Claude can take a while to quit, up to a minute on macOS while it asks
+	// whether to stop running chats. A chat whose reply ended meanwhile was
+	// not cut off, so it is not continued.
+	for id := range finishedSince(ends) {
+		delete(running, id)
 	}
 	s.mu.Lock()
 	// With Claude closed its files are final, nothing is left to wait for.
