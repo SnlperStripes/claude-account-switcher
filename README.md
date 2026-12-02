@@ -240,7 +240,7 @@ Claude keeps its sign-in in two places inside its data folder:
 
 | What | Where | What the switcher does with it |
 | --- | --- | --- |
-| Sign-in tokens | `config.json`: `oauth:tokenCacheV2`, `oauth:tokenCache`, `lastKnownAccountUuid` | Saves and restores these three entries, leaves every other entry untouched |
+| Sign-in tokens | `config.json`: `oauth:tokenCacheV2`, `oauth:tokenCache`, `lastKnownAccountUuid` | Saves and restores these three entries, leaves every other entry untouched. Calls a switch off when `config.json`, or the last save Claude left in `config.json.journal`, has another token cache (`oauth:tokenCache…`), as a Claude update might add. Claude's other `oauth:` state stays as it is |
 | Web session | `Network/Cookies` | Saves and restores the file while Claude is closed |
 | Chat list | `claude-code-sessions/<account>/<organization>/local_<id>.json` | Copies missing entries in, refreshes older ones, never deletes |
 | Deleted chats | `deleted_<id>` next to the entries | Reads them, so a deleted chat is never copied back |
