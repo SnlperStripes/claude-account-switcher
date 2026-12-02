@@ -81,6 +81,8 @@ func readObject(path string) (*object, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Claude skips a leading byte order mark, as in a journal it applied.
+	data = bytes.TrimPrefix(data, utf8BOM)
 	dec := json.NewDecoder(bytes.NewReader(data))
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
 		return nil, fmt.Errorf("%s: not a JSON object", path)

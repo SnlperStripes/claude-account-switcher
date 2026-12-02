@@ -251,12 +251,13 @@ Claude 的数据目录因系统和安装方式而异：
 | 定时任务 | `claude-code-sessions/<account>/<organization>/scheduled-tasks.json` | 让所有账号使用同一份任务列表。切换离开的账号保存着你最新的修改；各副本的运行时间会合并，在一个账号中已运行的时段不会在下一个账号中再次运行。在某个账号中删除的任务会从所有账号中移除。在两个账号中分别创建的同一任务（名称和时间相同）只保留一份，即最近编辑过提示词的那份 |
 | 项目分组 | `local-agent-mode-sessions/<account>/<organization>/spaces.json` | 添加缺失项目、更新较旧的项目，从不删除。不复制另一个组织的 claude.ai 项目链接，在某个账号中删除的项目也不会被复制回来 |
 | 因切换而停住的聊天 | 其 `local_<id>.json` 中的 `interruptedByQuitAt` | 为你选择继续的聊天写入 Claude 自己的退出标记，并从其他账号的副本和你取消勾选的聊天中移除 |
+| Claude 最后一次保存的设置 | `config.json.journal` | 切换前，若 Claude 下次启动时会采用它且它是有效的 JSON，就先把它写入 `config.json`；其他日志都会被删除。它不是切换器认识的格式时，或者这期间 Claude 又被启动或保存了设置时，切换会取消，两个文件都保持原样 |
 | 聊天正文 | `~/.claude/projects` | 读取最近 30 分钟内有写入的对话末尾，判断哪些聊天正在回复中。从不写入。这些内容本来就由所有账号共享 |
 | Claude Code 登录信息（仅在开启终端选项时） | `~/.claude/.credentials.json` 中的 `claudeAiOauth` 及该 claude.ai 账号的其他字段；`~/.claude.json` 中的 `oauthAccount`。设置了 `CLAUDE_CONFIG_DIR` 时，两个文件都位于该目录中 | 把当前字段复制到切换器的文件夹，放入新账号已保存的字段，并像 `/login` 一样清除该文件中与账号相关的缓存。操作期间持有 Claude Code 自己刷新 Token 时使用的锁。MCP 服务器的 Token 和其他字段保持不动。两次切换之间只读取这些文件，用来保持当前登录账号的副本为最新 |
 
 **退出 Claude。** 在 Windows 上，切换器像安装程序那样通知 Claude 的窗口“Windows 正在关闭此应用”，Claude 会在一两秒内退出。普通的关闭请求只会把 Claude 隐藏到托盘。如果 20 秒后 Claude 仍在运行，会被强制结束。
 
-每次切换前会备份 `config.json` 和 Cookie 存储，保留最近 10 份。任何一步失败时都会恢复备份，并在菜单顶部显示错误。开启终端选项后，Claude Code 的两个文件在改动前会备份到 `cli-backups`，保留最近 10 份；替换失败时会把改动过的内容放回原样。
+每次切换前会备份 `config.json`、`config.json.journal` 和 Cookie 存储，保留最近 10 份。任何一步失败时都会恢复备份，并在菜单顶部显示错误。如果恢复也失败，Claude 会保持关闭，不会在只恢复了一半的文件上启动，菜单会给出备份文件夹的位置。开启终端选项后，Claude Code 的两个文件在改动前会备份到 `cli-backups`，保留最近 10 份；替换失败时会把改动过的内容放回原样。
 
 **用量。** 程序使用 Claude 自己的密钥在内存中解密已保存的 Token 缓存：Windows 使用 DPAPI，macOS 使用钥匙串，Linux 使用桌面密钥环。随后请求账号信息和用量接口。当前账号每两分钟查询一次，达到 85% 后每分钟一次；其他账号每十分钟一次。接口按账号限流，而 Claude 本身也会轮询，因此收到 `429` 后会按服务器要求等待，或逐步退避，最长 30 分钟。等待期间保留最近的结果。Claude 的 Token 大约可用一个月，因此已保存但未登录的账号也能持续显示实时用量。
 
@@ -373,7 +374,7 @@ macOS 通用版本已通过 CI 构建，但尚未在真实 Mac 上测试。欢�
 运行 `claude-account-switcher -status`。它为每个已保存账号打印一行，包含 5 小时和每周用量，用 `*` 标出当前登录的账号，然后退出。它只报告，到期的切换仍由托盘程序执行。
 
 **Claude 更新后切换失败。**
-每次切换前，切换器会把 `config.json` 和 Cookie 存储复制到数据文件夹的 `backups/` 中。如果修改 Claude 的文件失败，它会恢复该备份，并在托盘菜单顶部显示错误。同样的错误也记录在 `switcher.log` 中。最多保留最近 10 份备份。
+每次切换前，切换器会把 `config.json`、`config.json.journal` 和 Cookie 存储复制到数据文件夹的 `backups/` 中。如果修改 Claude 的文件失败，它会恢复该备份，并在托盘菜单顶部显示错误。如果恢复也失败，就不会重新启动 Claude，菜单会给出备份文件夹的位置。同样的错误也记录在 `switcher.log` 中。最多保留最近 10 份备份。
 
 **怎样的问题报告最有用？**
 Claude 桌面版的版本（帮助 → 关于）、切换器的版本（`claude-account-switcher -version` 会打印，`switcher.log` 的第一行也有）、问题前后 `switcher.log` 的最后 30 行，以及你做了什么、预期是什么、实际发生了什么。请不要粘贴 Token、Cookie 或 `config.json`。
