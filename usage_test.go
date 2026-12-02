@@ -164,6 +164,38 @@ func TestUnusedFiveHourLimitStillShows(t *testing.T) {
 	}
 }
 
+// A reset time sent as seconds since 1970, which the Claude app also reads,
+// is read too instead of failing the whole usage answer.
+func TestUsageResetAsNumber(t *testing.T) {
+	var b usageBody
+	if err := json.Unmarshal([]byte(`{"five_hour":{"utilization":20,"resets_at":1793840400},
+		"seven_day":{"utilization":40,"resets_at":"2026-11-06T02:00:00Z"},
+		"limits":[{"kind":"weekly_scoped","percent":30,"resets_at":1793926800.5,"scope":{"model":{"display_name":"Fable"}}}]}`), &b); err != nil {
+		t.Fatalf("usage answer not read: %v", err)
+	}
+	u := b.usage(time.Now())
+	if !u.SessionReset.Equal(time.Unix(1793840400, 0)) || u.Session != 20 || u.Weekly != 40 {
+		t.Fatalf("read %+v", u)
+	}
+	if !u.ModelReset.Equal(time.Unix(1793926800, 5e8)) || u.Model != 30 {
+		t.Fatalf("model limit read as %v, reset %v", u.Model, u.ModelReset)
+	}
+	for raw, want := range map[string]time.Time{
+		`"2026-11-06T02:00:00.5Z"`: time.Date(2026, 11, 6, 2, 0, 0, 5e8, time.UTC),
+		`1793840400.25`:            time.Unix(1793840400, 25e7),
+		`10000000000`:              time.Unix(1e10, 0), // year 2286, past what nanoseconds since 1970 can hold
+		`1793840400000`:            {},                 // milliseconds by mistake
+		`null`:                     {},
+		`"soon"`:                   {},
+		`true`:                     {},
+		`-5`:                       {},
+	} {
+		if got := resetTime(json.RawMessage(raw)); !got.Equal(want) {
+			t.Errorf("resets_at %s read as %v, want %v", raw, got, want)
+		}
+	}
+}
+
 func TestCurrentResetsModelLimit(t *testing.T) {
 	now := time.Now()
 	u := Usage{Model: 100, ModelName: "Fable", ModelReset: now.Add(-time.Minute)}
