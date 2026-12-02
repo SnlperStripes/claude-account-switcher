@@ -18,7 +18,7 @@ A tray tool for the Claude desktop app, for one account or several.
 and shows the live usage of every account side by side.
 
 **One account:** it is a usage monitor. The tray icon is a ring that fills with your 5-hour usage,
-and the menu shows your 5-hour and weekly usage with the time each one resets.
+or your weekly usage without a 5-hour limit, and the menu shows your 5-hour and weekly usage with the time each one resets.
 
 **Your sign-ins never leave your machine.** Tokens stay encrypted exactly as Claude stored them,
 and the only server they ever go to is `api.anthropic.com`.
@@ -56,7 +56,7 @@ Three of those four steps are pure overhead, and the fourth is a guess.
 
 **Brings your chats along.** Before Claude starts, the switcher copies the chat list entries of your other accounts into the one you switch to. Open the chat you were in and keep going. Projects come along too, so chats stay grouped in them. Chats you deleted stay deleted. Scheduled tasks are shared as well, so each one runs once in whichever account is signed in, not again after every switch.
 
-**Shows your usage at a glance, with one account or many.** The tray icon is a ring that fills with the active account's 5-hour usage: green, orange from 75%, red at your switch threshold. Hover it for the account and its numbers. The menu shows 5-hour and weekly usage for every saved account, live, with when each limit resets. A future 5-hour reset is shown even below the switch threshold, for example `5h 20%, resets 21:20`. At or above the threshold it reads `5h 98% until 21:20`. Times use a 24-hour clock in your local timezone.
+**Shows your usage at a glance, with one account or many.** The tray icon is a ring that fills with the active account's 5-hour usage, or its weekly usage when it has no 5-hour limit: green, orange from 75%, red at your switch threshold. Hover it for the account and its numbers. The menu shows 5-hour and weekly usage for every saved account, live, with when each limit resets. When the server reports no 5-hour limit for an account, the menu shows only its weekly limit. A future 5-hour reset is shown even below the switch threshold, for example `5h 20%, resets 21:20`. At or above the threshold it reads `5h 98% until 21:20`. Times use a 24-hour clock in your local timezone.
 
 **Picks up where Claude stopped.** A switch restarts Claude, and a chat that was working at that moment would just stand still. The switcher notices which chats were in the middle of a reply and asks in a small window which of them should go on. Claude then continues the checked ones on the new account by itself.
 
@@ -142,6 +142,7 @@ All of these have to hold before the switcher acts:
 | --- | --- |
 | The active account is at or above the threshold, 5-hour or weekly | 96% by default, so the switch lands before a reply gets cut off at 100% |
 | Another account is at least 10 points below the threshold | No bouncing onto an account that is nearly full too |
+| The server reports a 5-hour or weekly limit for that account, or a model's weekly limit with **Auto-switch on a model's weekly limit too** on | An account with no limit reported reads as 0%, but nothing was measured |
 | The active account was checked in the last 5 minutes, the other one in the last 15 | No decisions on stale numbers |
 | The last switch was more than 10 minutes ago | No ping-pong |
 | Claude is running | It never starts Claude behind your back |
@@ -291,7 +292,7 @@ Prints every saved account with its usage and exits.
 claude-account-switcher -status -json
 ```
 
-Prints the same as one JSON object, with reset times in RFC 3339, for scripts and status bars. A limit without a reset time, such as a 5-hour window that has not been used yet, has no reset field. `-json` on its own does the same.
+Prints the same as one JSON object, with reset times in RFC 3339, for scripts and status bars. A limit without a reset time, such as a 5-hour window that has not been used yet, has no reset field. An account the server reports no 5-hour limit for has `"noSession": true`, and one without a weekly limit has `"noWeekly": true`. `-json` on its own does the same.
 
 ```
 claude-account-switcher -version
@@ -333,7 +334,7 @@ The tray menu shows 5-hour and weekly usage of every saved account, live, with w
 Yes, as a usage monitor. Start it while you are signed in to the Claude desktop app and it picks the account up by itself, no setup. The tray ring and the menu then show that account's 5-hour and weekly usage. The auto-switch toggles only act once a second account is added.
 
 **How do I see my Claude usage in the Windows system tray?**
-Start the switcher. Its tray icon is a ring that fills with your 5-hour usage and turns orange from 75%, red at the threshold under **Auto-switch at** (96% by default). Hover it for the numbers, open the menu for the 5-hour and weekly limits with reset times. Windows may put a new tray icon into the overflow area, so pin it to the taskbar in the taskbar settings to keep it in sight.
+Start the switcher. Its tray icon is a ring that fills with your 5-hour usage, or your weekly usage when your account has no 5-hour limit, and turns orange from 75%, red at the threshold under **Auto-switch at** (96% by default). Hover it for the numbers, open the menu for the 5-hour and weekly limits with reset times. Windows may put a new tray icon into the overflow area, so pin it to the taskbar in the taskbar settings to keep it in sight.
 
 **Can I see my Claude usage in the macOS menu bar?**
 The macOS build puts the same ring in the menu bar, but nobody has tested it on a real Mac yet. A [test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml) helps.
