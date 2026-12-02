@@ -167,7 +167,7 @@ func (s *switcher) app() desktop {
 	if s.appDir != "" {
 		return desktop{dir: s.appDir}
 	}
-	return claudeDesktop()
+	return appData()
 }
 
 // saveState writes state.json. Callers hold s.mu.
@@ -208,7 +208,7 @@ func (s *switcher) tokenFor(uuid, active string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return accessToken(cache, uuid)
+	return readToken(cache, uuid)
 }
 
 // refresh notices sign-ins, keeps usage current and runs the auto switch.
@@ -316,7 +316,7 @@ func (s *switcher) check(ctx context.Context) (string, func() error) {
 		s.addingAt, s.status = time.Time{}, ""
 	}
 	s.saveState()
-	target, cause := s.autoTarget(desktopRunning(), lastChat, time.Now())
+	target, cause := s.autoTarget(appRunning(), lastChat, time.Now())
 	notes := s.notices(target, time.Now())
 	s.mu.Unlock()
 	s.onChange()
@@ -362,7 +362,7 @@ func (s *switcher) settleSignIn() {
 	s.mu.Lock()
 	since := s.signedInAt
 	s.mu.Unlock()
-	if since.IsZero() || !desktopRunning() {
+	if since.IsZero() || !appRunning() {
 		return
 	}
 	d := s.app()
@@ -371,7 +371,7 @@ func (s *switcher) settleSignIn() {
 	}
 	log.Printf("waiting for Claude to save the sign-in it made %s ago", time.Since(since).Round(time.Second))
 	// Once Claude is closed nothing more reaches the disk, waiting cannot help.
-	for desktopRunning() && !cookiesSaved(d, since, time.Now()) {
+	for appRunning() && !cookiesSaved(d, since, time.Now()) {
 		time.Sleep(500 * time.Millisecond)
 	}
 }
@@ -457,10 +457,10 @@ func (s *switcher) restart(change func(active string) error) error {
 	// idle long enough would then sleep in the middle of the switch.
 	free := stayAwake()
 	s.settleSignIn()
-	restartExe, restartArgs := desktopRestartLaunch()
+	restartExe, restartArgs := restartLaunch()
 	quitAt := time.Now()
 	running := runningChats(projectsDir(), quitAt)
-	if err := quitDesktop(); err != nil {
+	if err := quitApp(); err != nil {
 		free()
 		return err
 	}
@@ -473,12 +473,12 @@ func (s *switcher) restart(change func(active string) error) error {
 		exe = restartExe
 	}
 	defer func() {
-		if err := startDesktop(exe, restartArgs...); err != nil {
+		if err := launchApp(exe, restartArgs...); err != nil {
 			s.setStatus(tr("Could not start Claude: ", "无法启动 Claude：") + err.Error())
 			free()
 			return
 		}
-		time.AfterFunc(awakeAfterStart, free)
+		freeLater(awakeAfterStart, free)
 	}()
 	bk, err := backup(s.app(), s.backupsDir())
 	if err != nil {
@@ -500,7 +500,7 @@ func (s *switcher) restart(change func(active string) error) error {
 // stayAwake keeps the computer awake until the returned func is called. If
 // that fails, the switch goes on anyway.
 func stayAwake() func() {
-	free, err := holdAwake("Switching Claude accounts")
+	free, err := keepAwake("Switching Claude accounts")
 	if err != nil {
 		log.Printf("keep the computer awake: %v", err)
 		return func() {}
@@ -524,7 +524,7 @@ func (s *switcher) askResume(quitAt time.Time, running map[string]bool) {
 	if len(cut) == 0 {
 		return
 	}
-	keep := chooseResume(a.label(), cut, resumeWait)
+	keep := chooseChats(a.label(), cut, resumeWait)
 	n := 0
 	for i, c := range cut {
 		if keep[i] {
