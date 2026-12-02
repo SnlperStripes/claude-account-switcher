@@ -218,8 +218,6 @@ func (t *tray) render() {
 		t.status.Show()
 	}
 
-	activePct := -1.0
-	tip := appName()
 	for i, item := range t.accounts {
 		if i >= len(snap.Accounts) {
 			item.Hide()
@@ -235,13 +233,8 @@ func (t *tray) render() {
 			item.Enable()
 		}
 		item.Show()
-		if a.UUID == snap.Active {
-			tip = a.label() + "\n" + detail
-			if a.Usage != nil {
-				activePct = a.Usage.current(now).Session
-			}
-		}
 	}
+	tip, activePct := trayTip(snap, now)
 	systray.SetTooltip(tip)
 	t.setIcon(activePct, snap.Threshold)
 
@@ -262,6 +255,28 @@ func (t *tray) render() {
 			item.Enable()
 		}
 	}
+}
+
+// trayTip returns the tray's tooltip and how full its ring is: the active
+// account's 5-hour usage, or its weekly usage when the server reports no
+// 5-hour limit for it, and -1 while its usage is unknown. As in the menu,
+// only the accounts that have a menu item count.
+func trayTip(snap snapshot, now time.Time) (string, float64) {
+	for _, a := range snap.Accounts[:min(len(snap.Accounts), maxAccounts)] {
+		if a.UUID != snap.Active {
+			continue
+		}
+		tip := a.label() + "\n" + usageText(a, snap.Threshold, now)
+		if a.Usage == nil {
+			return tip, -1
+		}
+		u := a.Usage.current(now)
+		if u.NoSession {
+			return tip, u.Weekly
+		}
+		return tip, u.Session
+	}
+	return appName(), -1
 }
 
 // askThreshold asks for a threshold of one's own.
@@ -300,10 +315,15 @@ func usageText(a Account, threshold float64, now time.Time) string {
 		return tr("usage unknown", "用量未知")
 	}
 	u := a.Usage.current(now)
-	parts := []string{fmt.Sprintf(tr("5h %.0f%%", "5小时 %.0f%%"), u.Session), fmt.Sprintf(tr("week %.0f%%", "本周 %.0f%%"), u.Weekly)}
-	parts[0] += resetPart(u.Session, u.SessionReset, threshold, now)
-	// The weekly reset is always shown: it decides how much of the week is left to use.
-	parts[1] += resetPart(u.Weekly, u.WeeklyReset, threshold, now)
+	// A limit the server does not report for the account is left out.
+	var parts []string
+	if !u.NoSession {
+		parts = append(parts, fmt.Sprintf(tr("5h %.0f%%", "5小时 %.0f%%"), u.Session)+resetPart(u.Session, u.SessionReset, threshold, now))
+	}
+	if !u.NoWeekly {
+		// The weekly reset is always shown: it decides how much of the week is left to use.
+		parts = append(parts, fmt.Sprintf(tr("week %.0f%%", "本周 %.0f%%"), u.Weekly)+resetPart(u.Weekly, u.WeeklyReset, threshold, now))
+	}
 	if u.ModelName != "" {
 		// It resets with the week, so the time is only said once it blocks.
 		part := fmt.Sprintf("%s %.0f%%", u.ModelName, u.Model)
@@ -311,6 +331,9 @@ func usageText(a Account, threshold float64, now time.Time) string {
 			part += resetPart(u.Model, u.ModelReset, threshold, now)
 		}
 		parts = append(parts, part)
+	}
+	if len(parts) == 0 {
+		return tr("no limits reported", "未报告任何额度")
 	}
 	return strings.Join(parts, " · ")
 }

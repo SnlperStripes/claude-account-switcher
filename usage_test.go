@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
@@ -31,6 +32,135 @@ func TestUsageReadsModelLimit(t *testing.T) {
 	}
 	if u := b.usage(time.Now()); u.Model != 0 || u.ModelName != "" {
 		t.Fatalf("model limit = %v %q on a plan without one", u.Model, u.ModelName)
+	}
+}
+
+// ringFor is how full the tray ring is with an account of usage u signed in,
+// as render passes it to the icon.
+func ringFor(u *Usage, now time.Time) float64 {
+	_, pct := trayTip(snapshot{Active: "a", Threshold: 96, Accounts: []Account{{UUID: "a", Usage: u}}}, now)
+	return pct
+}
+
+// The ring and the tooltip follow the active account: its 5-hour usage, or
+// its weekly usage when the server reports no 5-hour limit for it.
+func TestTrayRingFollowsReportedLimits(t *testing.T) {
+	now := time.Date(2026, 11, 4, 12, 0, 0, 0, time.Local)
+	snap := snapshot{Active: "a", Threshold: 96, Accounts: []Account{
+		{UUID: "b", Name: "Bob", Usage: &Usage{Session: 90, Weekly: 10, CheckedAt: now}},
+		{UUID: "a", Name: "Ada", Plan: "Max", Usage: &Usage{NoSession: true, Weekly: 53, CheckedAt: now}},
+	}}
+	if tip, pct := trayTip(snap, now); pct != 53 || tip != "Ada (Max)\nweek 53%" {
+		t.Errorf("no 5-hour limit: ring %.0f%%, tooltip %q", pct, tip)
+	}
+	snap.Accounts[1].Usage = &Usage{Session: 20, Weekly: 53, CheckedAt: now}
+	if tip, pct := trayTip(snap, now); pct != 20 || tip != "Ada (Max)\n5h 20% · week 53%" {
+		t.Errorf("both limits: ring %.0f%%, tooltip %q", pct, tip)
+	}
+	snap.Accounts[1].Usage = nil
+	if tip, pct := trayTip(snap, now); pct != -1 || tip != "Ada (Max)\nusage unknown" {
+		t.Errorf("usage unknown: ring %.0f%%, tooltip %q", pct, tip)
+	}
+	snap.Active = ""
+	if tip, pct := trayTip(snap, now); pct != -1 || tip != appName() {
+		t.Errorf("signed out: ring %.0f%%, tooltip %q", pct, tip)
+	}
+}
+
+// A model's weekly limit sent without a percent is not reported, while one
+// at an explicit 0% is.
+func TestModelLimitWithoutPercent(t *testing.T) {
+	var b usageBody
+	if err := json.Unmarshal([]byte(`{"seven_day":{"utilization":10},"limits":[
+		{"kind":"weekly_scoped","percent":null,"resets_at":null,"scope":{"model":{"display_name":"Opus"}}},
+		{"kind":"weekly_scoped","percent":0,"resets_at":null,"scope":{"model":{"display_name":"Fable"}}}]}`), &b); err != nil {
+		t.Fatal(err)
+	}
+	if u := b.usage(time.Now()); u.ModelName != "Fable" || u.Model != 0 {
+		t.Fatalf("model limit = %q %v, want Fable at 0%%", u.ModelName, u.Model)
+	}
+	b = usageBody{}
+	if err := json.Unmarshal([]byte(`{"seven_day":{"utilization":10},"limits":[
+		{"kind":"weekly_scoped","percent":null,"scope":{"model":{"display_name":"Opus"}}}]}`), &b); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if got, want := usageText(Account{Usage: b.usage(now)}, 96, now), "week 10%"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+// An account without a 5-hour limit, as the server reports it, shows only
+// the weekly one, and the tray ring follows the weekly usage.
+func TestAccountWithoutFiveHourLimit(t *testing.T) {
+	now := time.Date(2026, 11, 4, 12, 0, 0, 0, time.Local)
+	for _, body := range []string{
+		`{"seven_day":{"utilization":53,"resets_at":"2026-11-06T02:00:00Z"}}`,
+		`{"five_hour":null,"seven_day":{"utilization":53,"resets_at":"2026-11-06T02:00:00Z"}}`,
+		`{"five_hour":{"utilization":null,"resets_at":null},"seven_day":{"utilization":53,"resets_at":"2026-11-06T02:00:00Z"}}`,
+	} {
+		var b usageBody
+		if err := json.Unmarshal([]byte(body), &b); err != nil {
+			t.Fatal(err)
+		}
+		u := b.usage(now)
+		if !u.NoSession || u.NoWeekly || u.Weekly != 53 {
+			t.Fatalf("%s: read as %+v", body, u)
+		}
+		got := usageText(Account{Usage: u}, 96, now)
+		if strings.Contains(got, "5h") || !strings.HasPrefix(got, "week 53%") {
+			t.Errorf("%s: menu shows %q, want only the weekly limit", body, got)
+		}
+		if p := ringFor(u, now); p != 53 {
+			t.Errorf("%s: ring shows %.0f%%, want the weekly 53%%", body, p)
+		}
+	}
+
+	// A model's weekly limit still shows next to the weekly one.
+	var b usageBody
+	if err := json.Unmarshal([]byte(`{"seven_day":{"utilization":53,"resets_at":null},
+		"limits":[{"kind":"weekly_scoped","percent":30,"resets_at":null,"scope":{"model":{"display_name":"Fable"}}}]}`), &b); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := usageText(Account{Usage: b.usage(now)}, 96, now), "week 53% · Fable 30%"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// A 5-hour limit with nothing used yet still shows, as 0%, and usage saved
+// before the switcher knew about missing limits reads as having both.
+func TestUnusedFiveHourLimitStillShows(t *testing.T) {
+	now := time.Date(2026, 11, 4, 12, 0, 0, 0, time.Local)
+	var b usageBody
+	if err := json.Unmarshal([]byte(`{"five_hour":{"utilization":0,"resets_at":null},"seven_day":{"utilization":10,"resets_at":null}}`), &b); err != nil {
+		t.Fatal(err)
+	}
+	u := b.usage(now)
+	if got, want := usageText(Account{Usage: u}, 96, now), "5h 0% · week 10%"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if ringFor(u, now) != 0 {
+		t.Fatal("the ring left the 5-hour usage")
+	}
+	for body, want := range map[string]string{
+		`{"five_hour":{"utilization":30,"resets_at":null}}`: "5h 30%",
+		`{}`: "no limits reported",
+	} {
+		var b usageBody
+		if err := json.Unmarshal([]byte(body), &b); err != nil {
+			t.Fatal(err)
+		}
+		if got := usageText(Account{Usage: b.usage(now)}, 96, now); got != want {
+			t.Errorf("%s: got %q, want %q", body, got, want)
+		}
+	}
+
+	var saved Usage
+	if err := json.Unmarshal([]byte(`{"session":20,"weekly":40,"checkedAt":"2026-11-04T12:00:00Z"}`), &saved); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := usageText(Account{Usage: &saved}, 96, now), "5h 20% · week 40%"; got != want {
+		t.Fatalf("saved usage: got %q, want %q", got, want)
 	}
 }
 

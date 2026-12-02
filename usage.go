@@ -15,11 +15,16 @@ import (
 const apiBase = "https://api.anthropic.com"
 
 // Usage is an account's plan usage in percent, as the app shows it.
+// NoSession and NoWeekly mean the server reported no such limit for the
+// account, as for a plan without a 5-hour limit. Usage saved before these
+// fields existed reads as having both limits.
 type Usage struct {
 	Session      float64   `json:"session"`
 	SessionReset time.Time `json:"sessionReset,omitzero"`
+	NoSession    bool      `json:"noSession,omitempty"`
 	Weekly       float64   `json:"weekly"`
 	WeeklyReset  time.Time `json:"weeklyReset,omitzero"`
+	NoWeekly     bool      `json:"noWeekly,omitempty"`
 	// The weekly limit of one model, the fullest when there are several.
 	// ModelName is empty on a plan without one.
 	Model      float64   `json:"model,omitempty"`
@@ -122,16 +127,19 @@ func fetchProfile(ctx context.Context, token string) (profile, error) {
 	return p, err
 }
 
-// usageBody is the answer of /api/oauth/usage, as far as the switcher reads it.
+// usageBody is the answer of /api/oauth/usage, as far as the switcher reads
+// it. A limit the account does not have is missing or null, or has a null
+// utilization; the Claude app then leaves it out, and so does the switcher.
 type usageBody struct {
 	FiveHour *usageWindow `json:"five_hour"`
 	SevenDay *usageWindow `json:"seven_day"`
 	// Limits lists every limit the app's usage card shows. Kind
-	// "weekly_scoped" is the weekly limit of one model.
+	// "weekly_scoped" is the weekly limit of one model; one without a
+	// percent is not reported.
 	Limits []struct {
-		Kind     string  `json:"kind"`
-		Percent  float64 `json:"percent"`
-		ResetsAt string  `json:"resets_at"`
+		Kind     string   `json:"kind"`
+		Percent  *float64 `json:"percent"`
+		ResetsAt string   `json:"resets_at"`
 		Scope    *struct {
 			Model *struct {
 				DisplayName string `json:"display_name"`
@@ -141,26 +149,32 @@ type usageBody struct {
 }
 
 type usageWindow struct {
-	Utilization float64 `json:"utilization"`
-	ResetsAt    string  `json:"resets_at"`
+	Utilization *float64 `json:"utilization"`
+	ResetsAt    string   `json:"resets_at"`
+}
+
+// read returns the window's usage and reset, and false when the account has no such limit.
+func (w *usageWindow) read() (float64, time.Time, bool) {
+	if w == nil || w.Utilization == nil {
+		return 0, time.Time{}, false
+	}
+	reset, _ := time.Parse(time.RFC3339Nano, w.ResetsAt)
+	return *w.Utilization, reset, true
 }
 
 func (b usageBody) usage(now time.Time) *Usage {
 	u := &Usage{CheckedAt: now}
-	if w := b.FiveHour; w != nil {
-		u.Session = w.Utilization
-		u.SessionReset, _ = time.Parse(time.RFC3339Nano, w.ResetsAt)
-	}
-	if w := b.SevenDay; w != nil {
-		u.Weekly = w.Utilization
-		u.WeeklyReset, _ = time.Parse(time.RFC3339Nano, w.ResetsAt)
-	}
+	var ok bool
+	u.Session, u.SessionReset, ok = b.FiveHour.read()
+	u.NoSession = !ok
+	u.Weekly, u.WeeklyReset, ok = b.SevenDay.read()
+	u.NoWeekly = !ok
 	for _, l := range b.Limits {
-		if l.Kind != "weekly_scoped" || l.Scope == nil || l.Scope.Model == nil || l.Scope.Model.DisplayName == "" {
+		if l.Kind != "weekly_scoped" || l.Percent == nil || l.Scope == nil || l.Scope.Model == nil || l.Scope.Model.DisplayName == "" {
 			continue
 		}
-		if u.ModelName == "" || l.Percent > u.Model {
-			u.Model, u.ModelName = l.Percent, l.Scope.Model.DisplayName
+		if u.ModelName == "" || *l.Percent > u.Model {
+			u.Model, u.ModelName = *l.Percent, l.Scope.Model.DisplayName
 			u.ModelReset, _ = time.Parse(time.RFC3339Nano, l.ResetsAt)
 		}
 	}
