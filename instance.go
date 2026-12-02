@@ -62,6 +62,18 @@ func hello(network, addr, v string) string {
 	return strings.TrimSpace(answer)
 }
 
+// trayRunning reports whether a switcher holds addr. It only connects and
+// says nothing, so the switcher there stays. Unlike taking the lock to look,
+// it never makes a tray that is just starting find the lock taken.
+func trayRunning(network, addr string) bool {
+	conn, err := net.DialTimeout(network, addr, time.Second)
+	if err != nil {
+		return false
+	}
+	conn.Close()
+	return true
+}
+
 // serveInstance answers hellos on the lock and calls quit, once, when a newer
 // version says hello.
 func serveInstance(l net.Listener, quit func()) {
