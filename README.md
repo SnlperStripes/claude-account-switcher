@@ -166,6 +166,8 @@ Once it has moved to an account, it keeps using that week until the reset, even 
 
 After any automatic switch, from either toggle, the top of the menu says why for 12 hours, for example "Auto-switched at 03:12 to use up this account's week before it resets 18:00".
 
+When an automatic switch fails, for example because Claude did not quit, neither toggle tries again for 10 minutes, on every platform. Each try restarts Claude. Restarting the switcher ends the wait.
+
 </details>
 
 ## Notifications
