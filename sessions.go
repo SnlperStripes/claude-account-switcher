@@ -434,8 +434,8 @@ func lastChatWrite(root string) time.Time {
 	return last
 }
 
-// projectsDir is where the Claude Code CLI keeps its transcripts.
-func projectsDir() string {
+// claudeProjectsDir is where the Claude Code CLI keeps its transcripts.
+func claudeProjectsDir() string {
 	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
 		return filepath.Join(dir, "projects")
 	}
