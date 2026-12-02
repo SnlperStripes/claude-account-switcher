@@ -705,10 +705,19 @@ func (s *switcher) switchTo(uuid string, cause switchCause) (err error) {
 	if _, err := os.Stat(filepath.Join(s.profileDir(uuid), "config.json")); err != nil && uuid != s.snapshot().Active {
 		return fmt.Errorf(tr("no saved sign-in for %s, use Add account", "没有 %s 的已保存登录，请使用“添加账号”"), target.label())
 	}
+	// Checked before Claude quits too, so a switch that cannot go on does
+	// not restart Claude for nothing.
+	if err := signInKeysBeforeQuit(s.app()); err != nil {
+		return err
+	}
 	s.setStatus(fmt.Sprintf(tr("Switching to %s…", "正在切换到 %s…"), target.label()))
 	err = s.restart(func(active string) error {
 		if active == uuid {
 			return nil
+		}
+		// Claude may add an entry as it quits.
+		if err := checkSignInKeys(s.app()); err != nil {
+			return err
 		}
 		if err := s.saveActive(active); err != nil {
 			return fmt.Errorf(tr("save current sign-in: %w", "保存当前登录：%w"), err)
@@ -753,8 +762,14 @@ func (s *switcher) switchTo(uuid string, cause switchCause) (err error) {
 
 // addAccount keeps the current sign-in and opens the app on its login screen.
 func (s *switcher) addAccount() error {
+	if err := signInKeysBeforeQuit(s.app()); err != nil {
+		return err
+	}
 	s.setStatus(tr("Sign in with the other account in Claude", "请在 Claude 中登录另一个账号"))
 	err := s.restart(func(active string) error {
+		if err := checkSignInKeys(s.app()); err != nil {
+			return err
+		}
 		if err := s.saveActive(active); err != nil {
 			return err
 		}
@@ -784,7 +799,11 @@ func (s *switcher) importInto(active string) error {
 	if a == nil {
 		return errors.New(tr("no signed-in account", "没有已登录的账号"))
 	}
-	if err := s.saveActive(active); err != nil {
+	// A sign-in kept in a way the switcher does not know is not saved: the
+	// copy would hold only part of it. The import itself changes no sign-in.
+	if err := checkSignInKeys(s.app()); err != nil {
+		log.Printf("sign-in of %s not saved: %v", a.label(), err)
+	} else if err := s.saveActive(active); err != nil {
 		return fmt.Errorf(tr("save current sign-in: %w", "保存当前登录：%w"), err)
 	}
 	n, err := syncSessions(s.app().sessionsDir(), a.UUID, a.Org)
