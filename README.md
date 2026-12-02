@@ -138,6 +138,7 @@ All of these have to hold before the switcher acts:
 | --- | --- |
 | The active account is at or above the threshold, 5-hour or weekly | 96% by default, so the switch lands before a reply gets cut off at 100% |
 | Another account is at least 10 points below the threshold | No bouncing onto an account that is nearly full too |
+| The server reports a 5-hour or weekly limit for that account, or a model's weekly limit with **Auto-switch on a model's weekly limit too** on | An account with no limit reported reads as 0%, but nothing was measured |
 | The active account was checked in the last 5 minutes, the other one in the last 15 | No decisions on stale numbers |
 | The last switch was more than 10 minutes ago | No ping-pong |
 | Claude is running | It never starts Claude behind your back |

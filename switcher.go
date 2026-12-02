@@ -411,11 +411,11 @@ func (s *switcher) autoTarget(running bool, lastChat, now time.Time) (*Account, 
 	return nil, byHand
 }
 
-// usable says whether an auto switch may go to a: fresh numbers and room
-// well below the threshold. Callers hold s.mu.
+// usable says whether an auto switch may go to a: fresh numbers, a limit
+// the server reports, and room well below the threshold. Callers hold s.mu.
 func (s *switcher) usable(a, cur *Account, now time.Time) bool {
 	return a != cur && a.Usage != nil && a.Problem == "" && now.Sub(a.Usage.CheckedAt) <= idleFresh &&
-		a.Usage.current(now).load(s.st.ModelLimit) < s.st.Threshold-autoHeadroom
+		a.Usage.measured(s.st.ModelLimit) && a.Usage.current(now).load(s.st.ModelLimit) < s.st.Threshold-autoHeadroom
 }
 
 // spendable says whether a's week should be used up first: it resets soon

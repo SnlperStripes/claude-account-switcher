@@ -45,6 +45,13 @@ func (u Usage) load(model bool) float64 {
 	return u.peak()
 }
 
+// measured says whether the server reports a limit that load counts: the
+// 5-hour or weekly one, or the model's when model is set. Without one, a
+// load of 0 means nothing was measured, not that there is room.
+func (u Usage) measured(model bool) bool {
+	return !u.NoSession || !u.NoWeekly || (model && u.ModelName != "")
+}
+
 // current returns usage with windows that have reset since the last check set to zero.
 func (u Usage) current(now time.Time) Usage {
 	c := u
