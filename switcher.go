@@ -486,7 +486,11 @@ func (s *switcher) run(what string, f func() error) {
 		return // nothing was tried, the menu stays as it is
 	}
 	if err != nil {
-		s.setStatus(fmt.Sprintf(tr("%s failed: %v", "%s失败：%v"), what, err))
+		msg := fmt.Sprintf(tr("%s failed: %v", "%s失败：%v"), what, err)
+		if onlyStartFailed(err) {
+			msg = fmt.Sprintf(tr("%s done, but %v", "%s已完成，但 %v"), what, err)
+		}
+		s.setStatus(msg)
 		return
 	}
 	s.mu.Lock()
@@ -498,9 +502,35 @@ func (s *switcher) run(what string, f func() error) {
 	s.refresh(context.Background())
 }
 
+// startFailed is a restart that did what it was asked, but could not start
+// Claude again afterwards.
+type startFailed struct{ err error }
+
+func (e startFailed) Error() string {
+	return fmt.Sprintf(tr("Claude did not start again (%v). Start it yourself", "Claude 没有重新启动（%v），请自己启动它"), e.err)
+}
+
+func (e startFailed) Unwrap() error { return e.err }
+
+// onlyStartFailed reports whether a restart did its change and only the
+// start of Claude afterwards failed.
+func onlyStartFailed(err error) bool {
+	_, ok := err.(startFailed)
+	return ok
+}
+
+// notStarted adds a failed start of Claude to what restart returns.
+func notStarted(err, start error) error {
+	if err == nil {
+		return startFailed{start}
+	}
+	return fmt.Errorf(tr("%w. %w", "%w。%w"), err, startFailed{start})
+}
+
 // restart closes the app, runs change on its files and starts it again. If
-// change fails, the app files are put back as they were.
-func (s *switcher) restart(change func(active string) error) error {
+// change fails, the app files are put back as they were. Claude not starting
+// again is an error too, startFailed when the change itself went through.
+func (s *switcher) restart(change func(active string) error) (result error) {
 	// Claude's keep awake ends when it quits, and a computer that has been
 	// idle long enough would then sleep in the middle of the switch.
 	free := stayAwake()
@@ -528,7 +558,7 @@ func (s *switcher) restart(change func(active string) error) error {
 	}
 	defer func() {
 		if err := launchApp(exe, restartArgs...); err != nil {
-			s.setStatus(tr("Could not start Claude: ", "无法启动 Claude：") + err.Error())
+			result = notStarted(result, err)
 			free()
 			return
 		}
@@ -664,7 +694,9 @@ func (s *switcher) switchTo(uuid string, cause switchCause) (err error) {
 		s.importTasks(active, target)
 		return err
 	})
-	if err == nil {
+	// Claude not starting again does not undo the switch: it is signed in
+	// to the target when it starts.
+	if err == nil || onlyStartFailed(err) {
 		s.mu.Lock()
 		s.st.LastSwitch = time.Now()
 		s.st.LastCause, s.st.LastFrom = cause, from
@@ -700,7 +732,7 @@ func (s *switcher) addAccount() error {
 		}
 		return clearSignIn(s.app())
 	})
-	if err == nil {
+	if err == nil || onlyStartFailed(err) {
 		s.mu.Lock()
 		s.addingAt = time.Now()
 		s.mu.Unlock()
