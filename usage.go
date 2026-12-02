@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -137,9 +138,9 @@ type usageBody struct {
 	// "weekly_scoped" is the weekly limit of one model; one without a
 	// percent is not reported.
 	Limits []struct {
-		Kind     string   `json:"kind"`
-		Percent  *float64 `json:"percent"`
-		ResetsAt string   `json:"resets_at"`
+		Kind     string          `json:"kind"`
+		Percent  *float64        `json:"percent"`
+		ResetsAt json.RawMessage `json:"resets_at"`
 		Scope    *struct {
 			Model *struct {
 				DisplayName string `json:"display_name"`
@@ -149,8 +150,8 @@ type usageBody struct {
 }
 
 type usageWindow struct {
-	Utilization *float64 `json:"utilization"`
-	ResetsAt    string   `json:"resets_at"`
+	Utilization *float64        `json:"utilization"`
+	ResetsAt    json.RawMessage `json:"resets_at"`
 }
 
 // read returns the window's usage and reset, and false when the account has no such limit.
@@ -158,8 +159,25 @@ func (w *usageWindow) read() (float64, time.Time, bool) {
 	if w == nil || w.Utilization == nil {
 		return 0, time.Time{}, false
 	}
-	reset, _ := time.Parse(time.RFC3339Nano, w.ResetsAt)
-	return *w.Utilization, reset, true
+	return *w.Utilization, resetTime(w.ResetsAt), true
+}
+
+// resetTime reads resets_at the way the Claude app does: a date, or seconds
+// since 1970. Anything else is no known reset. Seconds from 1e11 on, past
+// the year 5000, are no known reset either: that is a time sent in
+// milliseconds by mistake.
+func resetTime(raw json.RawMessage) time.Time {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		t, _ := time.Parse(time.RFC3339Nano, strings.TrimSpace(s))
+		return t
+	}
+	var secs float64
+	if json.Unmarshal(raw, &secs) == nil && secs > 0 && secs < 1e11 {
+		whole := math.Floor(secs)
+		return time.Unix(int64(whole), int64((secs-whole)*1e9))
+	}
+	return time.Time{}
 }
 
 func (b usageBody) usage(now time.Time) *Usage {
@@ -175,7 +193,7 @@ func (b usageBody) usage(now time.Time) *Usage {
 		}
 		if u.ModelName == "" || *l.Percent > u.Model {
 			u.Model, u.ModelName = *l.Percent, l.Scope.Model.DisplayName
-			u.ModelReset, _ = time.Parse(time.RFC3339Nano, l.ResetsAt)
+			u.ModelReset = resetTime(l.ResetsAt)
 		}
 	}
 	return u
