@@ -364,7 +364,7 @@ The menu says so when a new version is out; click it and the switcher updates it
 ## Troubleshooting
 
 **Where is the log?**
-The switcher writes `switcher.log` in its data folder, `~/.claude-account-switcher` (`%USERPROFILE%\.claude-account-switcher` on Windows). **Open data folder** in the tray menu opens that folder. When the log is larger than 1 MB at start, it starts over.
+The switcher writes `switcher.log` in its data folder, `~/.claude-account-switcher` (`%USERPROFILE%\.claude-account-switcher` on Windows). **Open data folder** in the tray menu opens that folder. When the log is larger than 1 MB, it starts over as the tray starts, or as `-status` or `-json` runs with no tray running. While the tray is running, `-status`, `-json` and a second start only add to it, so the tray's lines stay.
 
 **How do I see every account at a glance?**
 Run `claude-account-switcher -status`. It prints one line per saved account with its 5-hour and weekly usage, marks the signed-in account with `*`, and exits. It only reports; a switch that is due is left to the tray. While the tray is running, `-status` saves nothing to `state.json`, since the tray owns it. Without the tray, it adds only the usage it fetched to it, so the next run does not ask again too soon.
