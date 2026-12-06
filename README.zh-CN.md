@@ -24,6 +24,8 @@
 [![下载 macOS 版](https://img.shields.io/badge/下载_macOS_版-universal-555555?style=for-the-badge)](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-macos)
 [![下载 Linux 版](https://img.shields.io/badge/下载_Linux_版-x64_测试版-555555?style=for-the-badge)](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-linux-amd64)
 
+[安装](#安装) · [首次使用](#首次使用) · [自动切换](#自动切换) · [工作原理](#工作原理) · [常见问题](#常见问题) · [故障排除](#故障排除)
+
 <img src="assets/demo.gif" width="720" alt="演示：5 小时额度用完，从托盘选择另一个账号，Claude 以该账号重启，同一个聊天继续进行">
 
 本项目为非官方工具，与 Anthropic 无隶属关系，也未获得其认可。
@@ -47,21 +49,21 @@ Claude 只在你主动去看时才显示用量。想知道 5 小时或每周额�
 
 ## 主要功能
 
-**保留各账号的登录状态。** 切换离开当前账号时保存登录状态，切回来时恢复。每个账号首次添加时需要验证码，之后只要登录凭证仍有效，就无需再次验证。
+🔑 **保留各账号的登录状态。** 切换离开当前账号时保存登录状态，切回来时恢复。每个账号首次添加时需要验证码，之后只要登录凭证仍有效，就无需再次验证。
 
-**一键切换。** 右键点击托盘图标，选择目标账号。Claude 退出、登录状态被替换，Claude 再重新启动。其他应用设置保持原样。
+⚡ **一键切换。** 右键点击托盘图标，选择目标账号。Claude 退出、登录状态被替换，Claude 再重新启动。其他应用设置保持原样。
 
-**聊天和项目随账号切换。** Claude 启动前，切换器把其他账号的聊天列表条目导入目标账号。打开之前的聊天即可继续。项目分组也会同步，已删除的聊天不会被重新导入。定时任务同样共享，每个任务只在当前登录的账号中运行一次，不会因每次切换而再次运行。
+💬 **聊天和项目随账号切换。** Claude 启动前，切换器把其他账号的聊天列表条目导入目标账号。打开之前的聊天即可继续。项目分组也会同步，已删除的聊天不会被重新导入。定时任务同样共享，每个任务只在当前登录的账号中运行一次，不会因每次切换而再次运行。
 
-**一眼看到用量，一个账号或多个账号都可以。** 托盘圆环随当前账号的 5 小时用量填充，账号没有 5 小时额度时随每周用量填充：通常为绿色，达到 75% 时变橙色，达到切换阈值时变红色。鼠标悬停在图标上可查看账号和用量。菜单实时显示每个已保存账号的 5 小时用量和每周用量，以及各自的重置时间，例如 `5小时 20%，21:20 重置`。达到切换阈值后显示为 `5小时 98%，21:20 才重置`。如果服务器没有为某个账号报告 5 小时额度，菜单只显示它的每周额度。时间使用 24 小时制和本地时区。
+📊 **一眼看到用量，一个账号或多个账号都可以。** 托盘圆环随当前账号的 5 小时用量填充，账号没有 5 小时额度时随每周用量填充：通常为绿色，达到 75% 时变橙色，达到切换阈值时变红色。鼠标悬停在图标上可查看账号和用量。菜单实时显示每个已保存账号的 5 小时用量和每周用量，以及各自的重置时间，例如 `5小时 20%，21:20 重置`。达到切换阈值后显示为 `5小时 98%，21:20 才重置`。如果服务器没有为某个账号报告 5 小时额度，菜单只显示它的每周额度。时间使用 24 小时制和本地时区。
 
-**从 Claude 停下的地方继续。** 切换会重启 Claude，正在进行的聊天会停住。切换器会识别哪些聊天正在回复中，并在一个小窗口中询问哪些需要继续。Claude 随后会在新账号中自动继续勾选的聊天。
+▶️ **从 Claude 停下的地方继续。** 切换会重启 Claude，正在进行的聊天会停住。切换器会识别哪些聊天正在回复中，并在一个小窗口中询问哪些需要继续。Claude 随后会在新账号中自动继续勾选的聊天。
 
-**可选的自动切换。** 默认关闭。开启后，当前账号的用量超过 96% 时，自动切换到剩余额度最多的账号。阈值也可选 90%、94%、98%，或在“自定义…”中输入任意整数百分比。另一个开关会切换到周额度即将重置、但大部分尚未使用的账号，避免这部分额度浪费。
+🔄 **可选的自动切换。** 默认关闭。开启后，当前账号的用量超过 96% 时，自动切换到剩余额度最多的账号。阈值也可选 90%、94%、98%，或在“自定义…”中输入任意整数百分比。另一个开关会切换到周额度即将重置、但大部分尚未使用的账号，避免这部分额度浪费。
 
-**在关键时刻通知你。** 当前账号额度快用完且不会自动切换时、额度重置后又有余量时、自动切换之后，以及某个账号登录失效时，会弹出桌面通知。详见[通知](#通知)。
+🔔 **在关键时刻通知你。** 当前账号额度快用完且不会自动切换时、额度重置后又有余量时、自动切换之后，以及某个账号登录失效时，会弹出桌面通知。详见[通知](#通知)。
 
-**中文界面。** Windows、macOS 或 Linux 的首选显示语言为简体中文时，菜单和窗口自动显示中文。详见[界面语言](#界面语言)。
+🌏 **中文界面。** Windows、macOS 或 Linux 的首选显示语言为简体中文时，菜单和窗口自动显示中文。详见[界面语言](#界面语言)。
 
 ## 实测结果
 
@@ -78,37 +80,55 @@ Claude 只在你主动去看时才显示用量。想知道 5 小时或每周额�
 
 下载适合你系统的文件并运行即可，无需安装运行时。
 
-- **Windows 10/11：** 下载 [`claude-account-switcher-windows-amd64.exe`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-windows-amd64.exe)。支持 Microsoft Store 版和直接下载安装的 Claude。也可以使用 winget 安装，之后通过 `claude-account-switcher` 启动：
-
-  ```powershell
-  winget install SnlperStripes.ClaudeAccountSwitcher
-  ```
-
-  也可以用 [Scoop](https://scoop.sh) 安装：
-
-  ```powershell
-  scoop install https://raw.githubusercontent.com/SnlperStripes/claude-account-switcher/main/packaging/scoop/claude-account-switcher.json
-  ```
-
-- **macOS：** 下载 [`claude-account-switcher-macos`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-macos)，同时支持 Apple Silicon 和 Intel。首次运行会询问一次是否允许读取钥匙串中的“Claude Safe Storage”，这是 Claude 加密登录凭证所用的密钥。macOS 版已通过 CI 构建，但尚未在真实 Mac 上测试，欢迎反馈。
-- **Linux（测试版，x64）：** 下载 [`claude-account-switcher-linux-amd64`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-linux-amd64)；ARM64 机器请下载 [`claude-account-switcher-linux-arm64`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-linux-arm64)。需要先安装官方的 Claude 桌面版 Linux 测试版（Ubuntu 22.04+ 或 Debian 12+，从 Anthropic 的 apt 软件源安装，软件包名为 `claude-desktop`，参见 [Claude 的 Linux 指南](https://code.claude.com/docs/en/desktop-linux)）。然后在保存文件的目录执行 `chmod +x claude-account-switcher-linux-amd64`，再启动程序。
-  - 托盘使用 AppIndicator（StatusNotifierItem）协议。Ubuntu 自带桌面和 KDE Plasma 支持该协议；原版 GNOME 需要安装 “AppIndicator and KStatusNotifierItem Support” 扩展。
-  - 自定义阈值和询问继续哪些聊天的窗口使用 `zenity` 或 `kdialog`，安装其中之一即可。
-  - 登录密钥保存在桌面密钥环中（GNOME Keyring 或 KDE Wallet）。查询用量需要密钥环处于解锁状态，通常登录后即已解锁。
-  - 测试版：移植作者已在 Ubuntu 24.04 上配合官方 Claude 桌面测试版运行过。Debian、其他 Ubuntu 版本和其他桌面环境尚未测试，欢迎反馈。
+| 平台 | 下载 | 状态 |
+| --- | --- | --- |
+| 🪟 Windows 10/11 | [`claude-account-switcher-windows-amd64.exe`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-windows-amd64.exe)，或使用下方的 winget / Scoop | 稳定版 |
+| 🍎 macOS（通用版） | [`claude-account-switcher-macos`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-macos) | 已通过 CI 构建，尚未在真实 Mac 上测试 |
+| 🐧 Linux x64 | [`claude-account-switcher-linux-amd64`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-linux-amd64) | 测试版 |
+| 🐧 Linux arm64 | [`claude-account-switcher-linux-arm64`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-linux-arm64) | 测试版 |
 
 启动后可在菜单中开启 **开机时启动**。程序没有主窗口；Windows 用户请在任务栏右下角的托盘区域查找圆环图标，必要时展开隐藏的图标。
 
-发布文件没有代码签名，首次启动可能遇到系统提示：
+每个发布文件旁都有对应的 `.sha256` 文件，可用于校验下载内容。发布文件没有代码签名，首次启动可能遇到系统提示，处理方法见下方对应平台。
 
-- **Windows：** SmartScreen 可能显示“Windows 已保护你的电脑”，点击“更多信息”，再选择“仍要运行”。
-- **macOS：** 下载的文件还没有执行权限，并受 Gatekeeper 限制。在文件所在目录执行一次：
+### Windows
 
-  ```bash
-  chmod +x claude-account-switcher-macos && xattr -d com.apple.quarantine claude-account-switcher-macos
-  ```
+支持 Microsoft Store 版和直接下载安装的 Claude。也可以使用 winget 安装，之后通过 `claude-account-switcher` 启动：
 
-每个发布文件旁都有对应的 `.sha256` 文件，可用于校验下载内容。
+```powershell
+winget install SnlperStripes.ClaudeAccountSwitcher
+```
+
+也可以用 [Scoop](https://scoop.sh) 安装：
+
+```powershell
+scoop install https://raw.githubusercontent.com/SnlperStripes/claude-account-switcher/main/packaging/scoop/claude-account-switcher.json
+```
+
+首次启动时 SmartScreen 可能显示“Windows 已保护你的电脑”，点击“更多信息”，再选择“仍要运行”。
+
+### macOS
+
+同时支持 Apple Silicon 和 Intel。下载的文件还没有执行权限，并受 Gatekeeper 限制。在文件所在目录执行一次：
+
+```bash
+chmod +x claude-account-switcher-macos && xattr -d com.apple.quarantine claude-account-switcher-macos
+```
+
+首次运行会询问一次是否允许读取钥匙串中的“Claude Safe Storage”，这是 Claude 加密登录凭证所用的密钥。macOS 版尚未在真实 Mac 上测试，欢迎提交 [macOS 测试报告](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml)。
+
+### Linux（测试版）
+
+需要先安装官方的 Claude 桌面版 Linux 测试版（Ubuntu 22.04+ 或 Debian 12+，从 Anthropic 的 apt 软件源安装，软件包名为 `claude-desktop`，参见 [Claude 的 Linux 指南](https://code.claude.com/docs/en/desktop-linux)）。然后在保存文件的目录添加执行权限，再启动程序：
+
+```bash
+chmod +x claude-account-switcher-linux-amd64
+```
+
+- 托盘使用 AppIndicator（StatusNotifierItem）协议。Ubuntu 自带桌面和 KDE Plasma 支持该协议；原版 GNOME 需要安装 “AppIndicator and KStatusNotifierItem Support” 扩展。
+- 自定义阈值和询问继续哪些聊天的窗口使用 `zenity` 或 `kdialog`，安装其中之一即可。
+- 登录密钥保存在桌面密钥环中（GNOME Keyring 或 KDE Wallet）。查询用量需要密钥环处于解锁状态，通常登录后即已解锁。
+- 测试版：移植作者已在 Ubuntu 24.04 上配合官方 Claude 桌面测试版运行过。Debian、其他 Ubuntu 版本和其他桌面环境尚未测试，欢迎提交 [Linux 测试报告](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=linux_report.yml)。
 
 ## 首次使用
 
@@ -283,23 +303,13 @@ Claude 的数据目录因系统和安装方式而异：
 
 ## 命令行
 
-```powershell
-claude-account-switcher -status
-```
+| 命令 | 作用 |
+| --- | --- |
+| `claude-account-switcher -status` | 打印所有已保存账号及其用量，然后退出 |
+| `claude-account-switcher -status -json` | 以一个 JSON 对象打印同样的内容，方便脚本和状态栏使用。单独使用 `-json` 效果相同 |
+| `claude-account-switcher -version` | 打印版本号，然后退出 |
 
-打印所有已保存账号及其用量，然后退出。
-
-```powershell
-claude-account-switcher -status -json
-```
-
-以一个 JSON 对象打印同样的内容，重置时间采用 RFC 3339 格式，方便脚本和状态栏使用。还没有重置时间的限额（例如尚未使用的 5 小时窗口）不包含重置字段。服务器没有报告 5 小时额度的账号带有 `"noSession": true`，没有每周额度的账号带有 `"noWeekly": true`。单独使用 `-json` 效果相同。
-
-```powershell
-claude-account-switcher -version
-```
-
-打印版本号，然后退出。
+JSON 中的重置时间采用 RFC 3339 格式。还没有重置时间的限额（例如尚未使用的 5 小时窗口）不包含重置字段。服务器没有报告 5 小时额度的账号带有 `"noSession": true`，没有每周额度的账号带有 `"noWeekly": true`。
 
 ## 构建
 
@@ -317,94 +327,203 @@ CGO_ENABLED=0 go build -ldflags "-s -w" -o claude-account-switcher .       # Lin
 
 ## 常见问题
 
-**Claude 桌面端能同时登录两个账号吗？**
+点击问题即可展开答案。
+
+### 🔀 切换账号
+
+<details>
+<summary><b>Claude 桌面端能同时登录两个账号吗？</b></summary>
+
 桌面端一次只能使用一个账号。这个工具保存每个账号的登录状态，并在约十秒内切换，无需验证码。
 
-**如何不退出登录就切换账号？**
+</details>
+
+<details>
+<summary><b>如何不退出登录就切换账号？</b></summary>
+
 安装切换器，通过“添加账号…”分别添加每个账号一次，之后从托盘菜单选择账号即可。
 
-**切换后，Claude Code 聊天会怎样？**
+</details>
+
+<details>
+<summary><b>切换后，Claude Code 聊天会怎样？</b></summary>
+
 它们会一起过来。切换器把其他账号的聊天列表和项目分组导入目标账号，你之前的聊天会出现在侧边栏中，可以继续进行。
 
-**切换时 Claude 正在写的回复会怎样？**
+</details>
+
+<details>
+<summary><b>切换时 Claude 正在写的回复会怎样？</b></summary>
+
 回复会停住，因为 Claude 必须重启。Claude 再次启动前，切换器会询问哪些停住的聊天需要继续，Claude 会在新账号中自动继续它们。详见[切换时正在进行的聊天](#切换时正在进行的聊天)。
 
-**如何同时查看所有账号的用量？**
-托盘菜单实时显示每个已保存账号的 5 小时和每周用量，以及各自的重置时间。`claude-account-switcher -status` 会在终端打印同样的内容。
+</details>
 
-**只有一个 Claude 账号也有用吗？**
-有用，它就是一个用量监视器。登录 Claude 桌面端后启动切换器，它会自动识别当前账号，无需任何设置。托盘圆环和菜单随后显示该账号的 5 小时和每周用量。两个自动切换开关要等添加第二个账号后才会起作用。
+<details>
+<summary><b>达到 Claude 用量限制后怎么办？</b></summary>
 
-**如何在 Windows 系统托盘中查看 Claude 用量？**
-启动切换器即可。托盘图标是一个圆环，随 5 小时用量填充（账号没有 5 小时额度时随每周用量），达到 75% 时变橙色，达到“自动切换阈值”中设定的百分比（默认 96%）时变红色。鼠标悬停可查看数字，打开菜单可查看 5 小时和每周额度及重置时间。Windows 可能会把新的托盘图标收进溢出区域，可以在任务栏设置中把它固定到任务栏上，让它一直可见。
+切换到还有额度的账号，或开启“额度快用完时自动切换”。详见[自动切换](#自动切换)。
 
-**能在 macOS 菜单栏中查看 Claude 用量吗？**
-macOS 版本会把同样的圆环放在菜单栏中，但尚未在真实 Mac 上测试。欢迎提交 [macOS 测试报告](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml)。
+</details>
 
-**如何跟踪 Claude 的 5 小时额度和每周额度？**
-菜单中每个账号的那一行同时显示两者，例如 `5小时 42%，19:00 重置 · 本周 18%，周一 09:00 重置`。当前登录的账号每两分钟查询一次，达到 85% 后每分钟一次。这些数字与 Claude 和 Claude Code 自己从 `api.anthropic.com` 读取的套餐用量相同。
+<details>
+<summary><b>会切换终端中的 Claude Code CLI 账号吗？</b></summary>
 
-**需要安装 Claude 桌面应用吗？**
-需要。切换器读取的是 Claude 桌面应用（Windows 或 macOS）的登录状态。如果你只在终端中使用 `claude` 命令，它就没有可读取的内容。
-
-**达到 Claude 用量限制后怎么办？**
-切换到还有额度的账号，或开启“额度快用完时自动切换”。
-
-**支持 Microsoft Store 版 Claude 吗？**
-支持。程序会找到 Store 版的实际数据目录，也支持直接下载安装的版本，适用于 Windows 10 和 11。
-
-**支持 macOS 吗？**
-macOS 通用版本已通过 CI 构建，但尚未在真实 Mac 上测试。欢迎提交 [macOS 测试报告](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml)。
-
-**支持 Linux 吗？**
-支持，自 v0.4.0 起为测试版。移植作者已在 Ubuntu 24.04（x64）上运行过，其他发行版和桌面环境尚未测试。每个版本都提供 x64 和 arm64 构建。需要先安装官方的 Claude 桌面版 Linux 测试版，参见[安装](#安装)。欢迎提交 [Linux 测试报告](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=linux_report.yml)。
-
-**会切换终端中的 Claude Code CLI 账号吗？**
 开启后会，支持 Windows 和 Linux。勾选“终端中的 Claude Code 也一起切换”后，每次切换都会把 `claude` 命令也切换到同一个账号，让桌面应用和终端始终使用同一个账号。该选项默认关闭，每个账号需要先在终端中运行一次 `/login`，详见[终端中的 Claude Code](#终端中的-claude-code)。macOS 暂不支持。
 
-**登录凭证会上传到其他地方吗？**
-不会。Token 保持 Claude 和 Claude Code 原有的存储方式，只发送到 `api.anthropic.com`。另有每天一次、不附带账号信息的 GitHub 版本查询，可以关闭，详见“工作原理”。
+</details>
 
-**我的 Claude 账号会被封禁吗？**
+### 📊 用量
+
+<details>
+<summary><b>如何同时查看所有账号的用量？</b></summary>
+
+托盘菜单实时显示每个已保存账号的 5 小时和每周用量，以及各自的重置时间。`claude-account-switcher -status` 会在终端打印同样的内容。
+
+</details>
+
+<details>
+<summary><b>只有一个 Claude 账号也有用吗？</b></summary>
+
+有用，它就是一个用量监视器。登录 Claude 桌面端后启动切换器，它会自动识别当前账号，无需任何设置。托盘圆环和菜单随后显示该账号的 5 小时和每周用量。两个自动切换开关要等添加第二个账号后才会起作用。
+
+</details>
+
+<details>
+<summary><b>如何在 Windows 系统托盘中查看 Claude 用量？</b></summary>
+
+启动切换器即可。托盘图标是一个圆环，随 5 小时用量填充（账号没有 5 小时额度时随每周用量），达到 75% 时变橙色，达到“自动切换阈值”中设定的百分比（默认 96%）时变红色。鼠标悬停可查看数字，打开菜单可查看 5 小时和每周额度及重置时间。Windows 可能会把新的托盘图标收进溢出区域，可以在任务栏设置中把它固定到任务栏上，让它一直可见。
+
+</details>
+
+<details>
+<summary><b>能在 macOS 菜单栏中查看 Claude 用量吗？</b></summary>
+
+macOS 版本会把同样的圆环放在菜单栏中，但尚未在真实 Mac 上测试。欢迎提交 [macOS 测试报告](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml)。
+
+</details>
+
+<details>
+<summary><b>如何跟踪 Claude 的 5 小时额度和每周额度？</b></summary>
+
+菜单中每个账号的那一行同时显示两者，例如 `5小时 42%，19:00 重置 · 本周 18%，周一 09:00 重置`。当前登录的账号每两分钟查询一次，达到 85% 后每分钟一次。这些数字与 Claude 和 Claude Code 自己从 `api.anthropic.com` 读取的套餐用量相同。
+
+</details>
+
+### 💻 支持的平台
+
+<details>
+<summary><b>需要安装 Claude 桌面应用吗？</b></summary>
+
+需要。切换器读取的是 Claude 桌面应用（Windows、macOS 或 Linux）的登录状态。如果你只在终端中使用 `claude` 命令，它就没有可读取的内容。
+
+</details>
+
+<details>
+<summary><b>支持 Microsoft Store 版 Claude 吗？</b></summary>
+
+支持。程序会找到 Store 版的实际数据目录，也支持直接下载安装的版本，适用于 Windows 10 和 11。
+
+</details>
+
+<details>
+<summary><b>支持 macOS 吗？</b></summary>
+
+macOS 通用版本已通过 CI 构建，但尚未在真实 Mac 上测试。欢迎提交 [macOS 测试报告](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml)。
+
+</details>
+
+<details>
+<summary><b>支持 Linux 吗？</b></summary>
+
+支持，自 v0.4.0 起为测试版。移植作者已在 Ubuntu 24.04（x64）上运行过，其他发行版和桌面环境尚未测试。每个版本都提供 x64 和 arm64 构建。需要先安装官方的 Claude 桌面版 Linux 测试版，参见[安装](#安装)。欢迎提交 [Linux 测试报告](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=linux_report.yml)。
+
+</details>
+
+### 🔒 隐私与账号
+
+<details>
+<summary><b>登录凭证会上传到其他地方吗？</b></summary>
+
+不会。Token 保持 Claude 和 Claude Code 原有的存储方式，只发送到 `api.anthropic.com`。另有每天一次、不附带账号信息的 GitHub 版本查询，可以关闭，详见[工作原理](#工作原理)。
+
+</details>
+
+<details>
+<summary><b>我的 Claude 账号会被封禁吗？</b></summary>
+
 这由 Anthropic 根据其条款决定。切换器只在你的电脑上替换登录信息，除 `api.anthropic.com` 外不与任何服务器通信。使用多个账号时，有两个好习惯：每个账号使用一个真实、独立的邮箱，而不是转发别名；同一张支付卡最多绑定两个账号。如果账号被封，可以通过 Claude 支持提交申诉。
 
-**如何更新？**
+</details>
+
+<details>
+<summary><b>如何更新？</b></summary>
+
 有新版本时，点击菜单顶部的提示即可下载、校验并以新版本重启。也可以直接运行新下载的版本，由它接管正在运行的旧版本。winget 用户可运行 `winget upgrade SnlperStripes.ClaudeAccountSwitcher`。账号和设置保存在独立的数据文件夹中，不受影响。
+
+</details>
 
 ## 故障排除
 
-**日志在哪里？**
+<details>
+<summary><b>日志在哪里？</b></summary>
+
 切换器在数据文件夹 `~/.claude-account-switcher`（Windows 上为 `%USERPROFILE%\.claude-account-switcher`）中写入 `switcher.log`。托盘菜单中的“打开数据文件夹”会打开该文件夹。日志超过 1 MB 时，托盘程序启动时会重新开始记录；托盘程序没有运行时，运行 `-status` 或 `-json` 也会这样做。托盘程序运行时，`-status`、`-json` 以及再次启动只会在日志末尾追加，托盘程序写下的内容会保留。
 
-**如何一眼看到所有账号？**
+</details>
+
+<details>
+<summary><b>如何一眼看到所有账号？</b></summary>
+
 运行 `claude-account-switcher -status`。它为每个已保存账号打印一行，包含 5 小时和每周用量，用 `*` 标出当前登录的账号，然后退出。它只报告，到期的切换仍由托盘程序执行。托盘程序运行时，`state.json` 由托盘程序负责，`-status` 不会写入它。托盘程序没有运行时，`-status` 只把取到的用量写入其中，下次运行就不必马上重新查询。
 
-**Claude 更新后切换失败。**
+</details>
+
+<details>
+<summary><b>Claude 更新后切换失败。</b></summary>
+
 每次切换前，切换器会把 `config.json` 和 Cookie 存储复制到数据文件夹的 `backups/` 中。如果修改 Claude 的文件失败，它会恢复该备份，并在托盘菜单顶部显示错误。同样的错误也记录在 `switcher.log` 中。最多保留最近 10 份备份。
 
-**怎样的问题报告最有用？**
-Claude 桌面版的版本（帮助 → 关于）、切换器的版本（`claude-account-switcher -version` 会打印，`switcher.log` 的第一行也有）、问题前后 `switcher.log` 的最后 30 行，以及你做了什么、预期是什么、实际发生了什么。请不要粘贴 Token、Cookie 或 `config.json`。
+</details>
 
-**切换后账号没有变化。**
+<details>
+<summary><b>切换后账号没有变化。</b></summary>
+
 切换会关闭 Claude，在关闭期间替换登录信息，然后重新启动 Claude。一直保持打开的窗口不会更换账号。如果菜单中该账号已经被勾选，点击它不会有任何反应。`-status` 标出的是切换器从 Claude 配置中读取到的账号。
 
-**切换后模型没有变化。**
+</details>
+
+<details>
+<summary><b>切换后模型没有变化。</b></summary>
+
 切换器不会更改模型。它只保存和恢复 `config.json` 中的三个登录条目以及 Cookie 文件，`config.json` 中的其他条目都保持 Claude 原样。
+
+</details>
+
+<details>
+<summary><b>怎样的问题报告最有用？</b></summary>
+
+- Claude 桌面版的版本（帮助 → 关于）
+- 切换器的版本：`claude-account-switcher -version` 会打印，`switcher.log` 的第一行也有
+- 问题前后 `switcher.log` 的最后 30 行
+- 你做了什么、预期是什么、实际发生了什么
+
+请不要粘贴 Token、Cookie 或 `config.json`。
+
+</details>
 
 ## 使用限制
 
-本项目依赖 Claude 当前的本地文件存储方式，而不是公开的接口。Claude 更新可能改变数据路径、配置结构或加密格式。遇到无法处理的格式时，程序会报告错误并恢复备份。
+> [!NOTE]
+> 本项目依赖 Claude 当前的本地文件存储方式，而不是公开的接口。Claude 更新可能改变数据路径、配置结构或加密格式。遇到无法处理的格式时，程序会报告错误并恢复备份。
 
 ## 参与贡献
 
-欢迎提交问题反馈、建议和 Pull Request，详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
-
-如果你有 Mac，欢迎提交 [macOS 测试报告](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml)，运行正常的反馈也很有帮助。
-如果你使用 Linux，欢迎提交 [Linux 测试报告](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=linux_report.yml)，同样有帮助。
-
-发现安全问题时，请按 [SECURITY.md](SECURITY.md) 的说明私下报告。
-
-如果这个工具帮你节省了时间，点一个 Star 能帮助更多 Claude 用户找到它。
+- 🐛 欢迎提交问题反馈、建议和 Pull Request，详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- 🍎 如果你有 Mac，欢迎提交 [macOS 测试报告](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml)，运行正常的反馈也很有帮助。
+- 🐧 如果你使用 Linux，欢迎提交 [Linux 测试报告](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=linux_report.yml)，同样有帮助。
+- 🔒 发现安全问题时，请按 [SECURITY.md](SECURITY.md) 的说明私下报告。
+- ⭐ 如果这个工具帮你节省了时间，点一个 Star 能帮助更多 Claude 用户找到它。
 
 中文界面和文档由 [@50kg](https://github.com/50kg) 首先翻译。
 

@@ -27,6 +27,8 @@ and the only server they ever go to is `api.anthropic.com`.
 [![Download for macOS](https://img.shields.io/badge/Download_for_macOS-universal-555555?style=for-the-badge)](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-macos)
 [![Download for Linux](https://img.shields.io/badge/Download_for_Linux-x64,_beta-555555?style=for-the-badge)](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-linux-amd64)
 
+[Install](#install) · [First run](#first-run) · [Auto-switch](#auto-switch) · [How it works](#how-it-works) · [FAQ](#faq) · [Troubleshooting](#troubleshooting)
+
 <img src="assets/demo.gif" width="720" alt="Demo: the 5-hour limit hits, another account is picked from the tray, Claude restarts on it and the same chat keeps going">
 
 Unofficial. Not affiliated with or endorsed by Anthropic.
@@ -50,21 +52,21 @@ Three of those four steps are pure overhead, and the fourth is a guess.
 
 ## What it does instead
 
-**Keeps every sign-in.** Each account's sign-in is saved when you switch away from it and put back when you switch to it. You type an email code once per account, ever, and not again until Anthropic ends that sign-in.
+🔑 **Keeps every sign-in.** Each account's sign-in is saved when you switch away from it and put back when you switch to it. You type an email code once per account, ever, and not again until Anthropic ends that sign-in.
 
-**Switches in one click.** Right-click the tray icon, pick an account. Claude quits, the sign-in is swapped, Claude starts again. Everything else in Claude's settings stays exactly as it was.
+⚡ **Switches in one click.** Right-click the tray icon, pick an account. Claude quits, the sign-in is swapped, Claude starts again. Everything else in Claude's settings stays exactly as it was.
 
-**Brings your chats along.** Before Claude starts, the switcher copies the chat list entries of your other accounts into the one you switch to. Open the chat you were in and keep going. Projects come along too, so chats stay grouped in them. Chats you deleted stay deleted. Scheduled tasks are shared as well, so each one runs once in whichever account is signed in, not again after every switch.
+💬 **Brings your chats along.** Before Claude starts, the switcher copies the chat list entries of your other accounts into the one you switch to. Open the chat you were in and keep going. Projects come along too, so chats stay grouped in them. Chats you deleted stay deleted. Scheduled tasks are shared as well, so each one runs once in whichever account is signed in, not again after every switch.
 
-**Shows your usage at a glance, with one account or many.** The tray icon is a ring that fills with the active account's 5-hour usage, or its weekly usage when it has no 5-hour limit: green, orange from 75%, red at your switch threshold. Hover it for the account and its numbers. The menu shows 5-hour and weekly usage for every saved account, live, with when each limit resets. When the server reports no 5-hour limit for an account, the menu shows only its weekly limit. A future 5-hour reset is shown even below the switch threshold, for example `5h 20%, resets 21:20`. At or above the threshold it reads `5h 98% until 21:20`. Times use a 24-hour clock in your local timezone.
+📊 **Shows your usage at a glance, with one account or many.** The tray icon is a ring that fills with the active account's 5-hour usage, or its weekly usage when it has no 5-hour limit: green, orange from 75%, red at your switch threshold. Hover it for the account and its numbers. The menu shows 5-hour and weekly usage for every saved account, live, with when each limit resets. When the server reports no 5-hour limit for an account, the menu shows only its weekly limit. A future 5-hour reset is shown even below the switch threshold, for example `5h 20%, resets 21:20`. At or above the threshold it reads `5h 98% until 21:20`. Times use a 24-hour clock in your local timezone.
 
-**Picks up where Claude stopped.** A switch restarts Claude, and a chat that was working at that moment would just stand still. The switcher notices which chats were in the middle of a reply and asks in a small window which of them should go on. Claude then continues the checked ones on the new account by itself.
+▶️ **Picks up where Claude stopped.** A switch restarts Claude, and a chat that was working at that moment would just stand still. The switcher notices which chats were in the middle of a reply and asks in a small window which of them should go on. Claude then continues the checked ones on the new account by itself.
 
-**Can switch on its own.** Off by default. Turn it on and the switcher moves Claude to the account with the most room left once the active one passes 96%, or 90, 94, 98 or any whole percentage you type in under Custom…. A second toggle moves it to an account whose weekly limit is about to reset mostly unused, so that usage is not lost.
+🔄 **Can switch on its own.** Off by default. Turn it on and the switcher moves Claude to the account with the most room left once the active one passes 96%, or 90, 94, 98 or any whole percentage you type in under Custom…. A second toggle moves it to an account whose weekly limit is about to reset mostly unused, so that usage is not lost.
 
-**Tells you when it matters.** A desktop notification when the active account is nearly full and nothing switches, when a limit resets and there is room again, after an automatic switch, and when an account got signed out. See [Notifications](#notifications).
+🔔 **Tells you when it matters.** A desktop notification when the active account is nearly full and nothing switches, when a limit resets and there is room again, after an automatic switch, and when an account got signed out. See [Notifications](#notifications).
 
-**Speaks Chinese.** When Windows, macOS or Linux shows Simplified Chinese first, the menu and windows are in Chinese too. See [Language](#language).
+🌏 **Speaks Chinese.** When Windows, macOS or Linux shows Simplified Chinese first, the menu and windows are in Chinese too. See [Language](#language).
 
 ## Measured
 
@@ -79,34 +81,55 @@ The first real run, on Windows 11 with the Microsoft Store version of Claude, fr
 
 ## Install
 
-Download the file for your platform and run it. No installer, no runtime, one file.
+Download the file for your platform and run it. No installer, no runtime, one file. Then turn on **Start at login** in its menu.
 
-- **Windows 10/11:** [`claude-account-switcher-windows-amd64.exe`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-windows-amd64.exe). Works with the Microsoft Store app and the direct download. Or install it with winget and start it with `claude-account-switcher`:
-  ```
-  winget install SnlperStripes.ClaudeAccountSwitcher
-  ```
-  Or with [Scoop](https://scoop.sh):
-  ```
-  scoop install https://raw.githubusercontent.com/SnlperStripes/claude-account-switcher/main/packaging/scoop/claude-account-switcher.json
-  ```
-- **macOS:** [`claude-account-switcher-macos`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-macos) (universal). The first start asks once whether it may read "Claude Safe Storage" from your keychain; that is the key Claude uses to encrypt its sign-in. Builds in CI, not yet tested on a real Mac. Reports welcome.
-- **Linux (beta), x64:** [`claude-account-switcher-linux-amd64`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-linux-amd64). On arm64, use [`claude-account-switcher-linux-arm64`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-linux-arm64) instead. It needs the official Claude Desktop for Linux beta (Ubuntu 22.04+ or Debian 12+, installed from Anthropic's apt repository as `claude-desktop`, see [Claude's Linux guide](https://code.claude.com/docs/en/desktop-linux)). Then run `chmod +x claude-account-switcher-linux-amd64` in the folder you saved it to, and start it.
-  - The tray uses the AppIndicator (StatusNotifierItem) protocol, which Ubuntu's own desktop and KDE Plasma support. On plain GNOME, install the "AppIndicator and KStatusNotifierItem Support" extension.
-  - The custom threshold and the window that asks which chats continue use `zenity` or `kdialog`, whichever is installed.
-  - The sign-in key is kept in the desktop keyring (GNOME Keyring or KDE Wallet). Usage needs the keyring unlocked, which it normally is after login.
-  - Beta: the port's author ran it on Ubuntu 24.04 with the official Claude Desktop beta. Debian, other Ubuntu versions and other desktops have not been tried yet, reports are welcome.
+| Platform | Download | Status |
+| --- | --- | --- |
+| 🪟 Windows 10/11 | [`claude-account-switcher-windows-amd64.exe`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-windows-amd64.exe), or winget / Scoop below | Stable |
+| 🍎 macOS, universal | [`claude-account-switcher-macos`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-macos) | Builds in CI, not yet tested on a real Mac |
+| 🐧 Linux x64 | [`claude-account-switcher-linux-amd64`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-linux-amd64) | Beta |
+| 🐧 Linux arm64 | [`claude-account-switcher-linux-arm64`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-linux-arm64) | Beta |
 
-Then turn on **Start at login** in its menu.
+Every download has a `.sha256` file next to it, so you can check it is the file CI built. The builds are not code-signed, so the first start gets one warning, see your platform below. Signing plans and status: [Code signing policy](CODE_SIGNING.md). What the switcher sends where: [Privacy policy](PRIVACY.md).
 
-The builds are not code-signed, so the first start gets one warning:
+### Windows
 
-- **Windows:** SmartScreen says "Windows protected your PC". Click **More info**, then **Run anyway**.
-- **macOS:** the download is not executable yet and Gatekeeper blocks it. Run this once in the folder you saved it to:
-  ```bash
-  chmod +x claude-account-switcher-macos && xattr -d com.apple.quarantine claude-account-switcher-macos
-  ```
+Works with the Microsoft Store app and the direct download. Instead of the download, you can install it with winget and start it with `claude-account-switcher`:
 
-Every download has a `.sha256` file next to it, so you can check it is the file CI built. Signing plans and status: [Code signing policy](CODE_SIGNING.md). What the switcher sends where: [Privacy policy](PRIVACY.md).
+```powershell
+winget install SnlperStripes.ClaudeAccountSwitcher
+```
+
+Or with [Scoop](https://scoop.sh):
+
+```powershell
+scoop install https://raw.githubusercontent.com/SnlperStripes/claude-account-switcher/main/packaging/scoop/claude-account-switcher.json
+```
+
+On the first start SmartScreen says "Windows protected your PC". Click **More info**, then **Run anyway**.
+
+### macOS
+
+The download is not executable yet and Gatekeeper blocks it. Run this once in the folder you saved it to:
+
+```bash
+chmod +x claude-account-switcher-macos && xattr -d com.apple.quarantine claude-account-switcher-macos
+```
+
+The first start asks once whether it may read "Claude Safe Storage" from your keychain; that is the key Claude uses to encrypt its sign-in. Nobody has tested the macOS build on a real Mac yet, so a [test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml) is very welcome.
+
+### Linux (beta)
+
+It needs the official Claude Desktop for Linux beta (Ubuntu 22.04+ or Debian 12+, installed from Anthropic's apt repository as `claude-desktop`, see [Claude's Linux guide](https://code.claude.com/docs/en/desktop-linux)). Then make the download executable in the folder you saved it to, and start it:
+
+```bash
+chmod +x claude-account-switcher-linux-amd64
+```
+
+- The tray uses the AppIndicator (StatusNotifierItem) protocol, which Ubuntu's own desktop and KDE Plasma support. On plain GNOME, install the "AppIndicator and KStatusNotifierItem Support" extension.
+- The custom threshold and the window that asks which chats continue use `zenity` or `kdialog`, whichever is installed.
+- The sign-in key is kept in the desktop keyring (GNOME Keyring or KDE Wallet). Usage needs the keyring unlocked, which it normally is after login.
+- Beta: the port's author ran it on Ubuntu 24.04 with the official Claude Desktop beta. Debian, other Ubuntu versions and other desktops have not been tried yet, a [test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=linux_report.yml) is welcome.
 
 ## First run
 
@@ -285,23 +308,13 @@ To pick one for good, quit the switcher, add `"language": "zh-CN"` or `"language
 
 ## Command line
 
-```
-claude-account-switcher -status
-```
+| Command | What it does |
+| --- | --- |
+| `claude-account-switcher -status` | Prints every saved account with its usage and exits |
+| `claude-account-switcher -status -json` | Prints the same as one JSON object, for scripts and status bars. `-json` on its own does the same |
+| `claude-account-switcher -version` | Prints the version and exits |
 
-Prints every saved account with its usage and exits.
-
-```
-claude-account-switcher -status -json
-```
-
-Prints the same as one JSON object, with reset times in RFC 3339, for scripts and status bars. A limit without a reset time, such as a 5-hour window that has not been used yet, has no reset field. An account the server reports no 5-hour limit for has `"noSession": true`, and one without a weekly limit has `"noWeekly": true`. `-json` on its own does the same.
-
-```
-claude-account-switcher -version
-```
-
-Prints the version and exits.
+In the JSON, reset times are in RFC 3339. A limit without a reset time, such as a 5-hour window that has not been used yet, has no reset field. An account the server reports no 5-hour limit for has `"noSession": true`, and one without a weekly limit has `"noWeekly": true`.
 
 ## Build
 
@@ -318,91 +331,203 @@ Dependencies beyond the standard library: [`fyne.io/systray`](https://github.com
 
 ## FAQ
 
-**Can the Claude desktop app be signed in to two accounts at once?**
+Click a question to open it.
+
+### 🔀 Switching accounts
+
+<details>
+<summary><b>Can the Claude desktop app be signed in to two accounts at once?</b></summary>
+
 Not on its own. The app holds one sign-in at a time, and switching means signing out and waiting for an email code. The switcher keeps a saved sign-in for every account and swaps between them in about ten seconds.
 
-**How do I switch Claude accounts without signing out?**
+</details>
+
+<details>
+<summary><b>How do I switch Claude accounts without signing out?</b></summary>
+
 Install the switcher, add each account once with **Add account…**, then pick an account from the tray menu. You never use Sign out again.
 
-**What happens to my Claude Code chats when I switch accounts?**
+</details>
+
+<details>
+<summary><b>What happens to my Claude Code chats when I switch accounts?</b></summary>
+
 They come along. The switcher copies the chat list and projects of your other accounts into the one you switch to, so the chat you were in shows up in the sidebar and you can keep going.
 
-**What happens to a reply Claude is writing when I switch?**
+</details>
+
+<details>
+<summary><b>What happens to a reply Claude is writing when I switch?</b></summary>
+
 It stops, because Claude has to restart. Before Claude starts again, the switcher asks which of the stopped chats should go on, and Claude continues those by itself on the new account. See [Chats that were working](#chats-that-were-working).
 
-**How do I see the usage of all my Claude accounts at once?**
-The tray menu shows 5-hour and weekly usage of every saved account, live, with when each limit resets. `claude-account-switcher -status` prints the same in a terminal.
+</details>
 
-**Is it useful with only one Claude account?**
-Yes, as a usage monitor. Start it while you are signed in to the Claude desktop app and it picks the account up by itself, no setup. The tray ring and the menu then show that account's 5-hour and weekly usage. The auto-switch toggles only act once a second account is added.
+<details>
+<summary><b>What can I do when I hit the Claude usage limit?</b></summary>
 
-**How do I see my Claude usage in the Windows system tray?**
-Start the switcher. Its tray icon is a ring that fills with your 5-hour usage, or your weekly usage when your account has no 5-hour limit, and turns orange from 75%, red at the threshold under **Auto-switch at** (96% by default). Hover it for the numbers, open the menu for the 5-hour and weekly limits with reset times. Windows may put a new tray icon into the overflow area, so pin it to the taskbar in the taskbar settings to keep it in sight.
+Switch to an account that has room left, or let **Auto-switch** do it for you shortly before the limit. See [Auto-switch](#auto-switch).
 
-**Can I see my Claude usage in the macOS menu bar?**
-The macOS build puts the same ring in the menu bar, but nobody has tested it on a real Mac yet. A [test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml) helps.
+</details>
 
-**How do I track the Claude 5-hour limit and weekly limit?**
-The menu line of each account shows both, for example `5h 42%, resets 19:00 · week 18%, resets Mon 09:00`. The signed-in account is checked every two minutes, every minute from 85%. These are the same numbers Claude and Claude Code read from `api.anthropic.com` for your plan.
+<details>
+<summary><b>Does it switch the Claude Code CLI in the terminal?</b></summary>
 
-**Do I need the Claude desktop app?**
-Yes. The switcher reads the sign-in of the Claude desktop app, on Windows or macOS. If you only use the `claude` command in a terminal, it has nothing to read.
-
-**What can I do when I hit the Claude usage limit?**
-Switch to an account that has room left, or let **Auto-switch** do it for you shortly before the limit.
-
-**Does it work with the Microsoft Store version of Claude?**
-Yes. It finds the Store app's real data folder and works with the direct download too. Windows 10 and 11.
-
-**Does it work on macOS?**
-It builds for macOS (universal) in CI, but nobody has tested it on a real Mac yet. A [test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml) helps.
-
-**Does it work on Linux?**
-Yes, as a beta since v0.4.0. The port's author ran it on Ubuntu 24.04 (x64); other distributions and desktops have not been tried yet. Builds for x64 and arm64 come with every release. It needs the official Claude Desktop for Linux beta, see [Install](#install). A [test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=linux_report.yml) helps.
-
-**Does it switch the Claude Code CLI in the terminal?**
 Yes, if you turn it on, on Windows and Linux. With **Switch Claude Code in the terminal too** checked, every switch also moves the `claude` command to the same account, so the app and the terminal stay on one account. It is off by default and each account needs one `/login` in the terminal first, see [Claude Code in the terminal](#claude-code-in-the-terminal). Not on macOS yet.
 
-**Do my sign-ins leave my machine?**
+</details>
+
+### 📊 Usage
+
+<details>
+<summary><b>How do I see the usage of all my Claude accounts at once?</b></summary>
+
+The tray menu shows 5-hour and weekly usage of every saved account, live, with when each limit resets. `claude-account-switcher -status` prints the same in a terminal.
+
+</details>
+
+<details>
+<summary><b>Is it useful with only one Claude account?</b></summary>
+
+Yes, as a usage monitor. Start it while you are signed in to the Claude desktop app and it picks the account up by itself, no setup. The tray ring and the menu then show that account's 5-hour and weekly usage. The auto-switch toggles only act once a second account is added.
+
+</details>
+
+<details>
+<summary><b>How do I see my Claude usage in the Windows system tray?</b></summary>
+
+Start the switcher. Its tray icon is a ring that fills with your 5-hour usage, or your weekly usage when your account has no 5-hour limit, and turns orange from 75%, red at the threshold under **Auto-switch at** (96% by default). Hover it for the numbers, open the menu for the 5-hour and weekly limits with reset times. Windows may put a new tray icon into the overflow area, so pin it to the taskbar in the taskbar settings to keep it in sight.
+
+</details>
+
+<details>
+<summary><b>Can I see my Claude usage in the macOS menu bar?</b></summary>
+
+The macOS build puts the same ring in the menu bar, but nobody has tested it on a real Mac yet. A [test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml) helps.
+
+</details>
+
+<details>
+<summary><b>How do I track the Claude 5-hour limit and weekly limit?</b></summary>
+
+The menu line of each account shows both, for example `5h 42%, resets 19:00 · week 18%, resets Mon 09:00`. The signed-in account is checked every two minutes, every minute from 85%. These are the same numbers Claude and Claude Code read from `api.anthropic.com` for your plan.
+
+</details>
+
+### 💻 Platforms
+
+<details>
+<summary><b>Do I need the Claude desktop app?</b></summary>
+
+Yes. The switcher reads the sign-in of the Claude desktop app, on Windows, macOS or Linux. If you only use the `claude` command in a terminal, it has nothing to read.
+
+</details>
+
+<details>
+<summary><b>Does it work with the Microsoft Store version of Claude?</b></summary>
+
+Yes. It finds the Store app's real data folder and works with the direct download too. Windows 10 and 11.
+
+</details>
+
+<details>
+<summary><b>Does it work on macOS?</b></summary>
+
+It builds for macOS (universal) in CI, but nobody has tested it on a real Mac yet. A [test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml) helps.
+
+</details>
+
+<details>
+<summary><b>Does it work on Linux?</b></summary>
+
+Yes, as a beta since v0.4.0. The port's author ran it on Ubuntu 24.04 (x64); other distributions and desktops have not been tried yet. Builds for x64 and arm64 come with every release. It needs the official Claude Desktop for Linux beta, see [Linux (beta)](#linux-beta). A [test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=linux_report.yml) helps.
+
+</details>
+
+### 🔒 Privacy and accounts
+
+<details>
+<summary><b>Do my sign-ins leave my machine?</b></summary>
+
 No. Tokens stay exactly as Claude and Claude Code stored them, and the only server they ever go to is `api.anthropic.com`. The only other request is a daily check on GitHub for a new version, which sends nothing about you and can be turned off, see [How it works](#how-it-works).
 
-**Can my Claude accounts get suspended?**
+</details>
+
+<details>
+<summary><b>Can my Claude accounts get suspended?</b></summary>
+
 That is Anthropic's decision under its own terms. The switcher only swaps sign-ins on your machine and talks to no server but `api.anthropic.com`. Two habits help when you use more than one account: give every account a real mailbox of its own instead of a forwarding alias, and keep it to at most two accounts on one payment card. If an account is ever suspended, you can appeal through Claude support.
 
-**How do I update?**
+</details>
+
+<details>
+<summary><b>How do I update?</b></summary>
+
 The menu says so when a new version is out; click it and the switcher updates itself and restarts. Or download the new file and start it, it replaces the running one. With winget, run `winget upgrade SnlperStripes.ClaudeAccountSwitcher`. Your accounts and settings stay in the data folder.
+
+</details>
 
 ## Troubleshooting
 
-**Where is the log?**
+<details>
+<summary><b>Where is the log?</b></summary>
+
 The switcher writes `switcher.log` in its data folder, `~/.claude-account-switcher` (`%USERPROFILE%\.claude-account-switcher` on Windows). **Open data folder** in the tray menu opens that folder. When the log is larger than 1 MB, it starts over as the tray starts, or as `-status` or `-json` runs with no tray running. While the tray is running, `-status`, `-json` and a second start only add to it, so the tray's lines stay.
 
-**How do I see every account at a glance?**
+</details>
+
+<details>
+<summary><b>How do I see every account at a glance?</b></summary>
+
 Run `claude-account-switcher -status`. It prints one line per saved account with its 5-hour and weekly usage, marks the signed-in account with `*`, and exits. It only reports; a switch that is due is left to the tray. While the tray is running, `-status` saves nothing to `state.json`, since the tray owns it. Without the tray, it adds only the usage it fetched to it, so the next run does not ask again too soon.
 
-**A switch failed after a Claude update.**
+</details>
+
+<details>
+<summary><b>A switch failed after a Claude update.</b></summary>
+
 Before a switch, the switcher copies `config.json` and the cookie store into the `backups/` folder in the data folder. If the change to Claude's files fails, it restores that backup and shows the error at the top of the tray menu. The same error is in `switcher.log`. The last 10 backups are kept.
 
-**What makes a useful bug report?**
-The Claude desktop version (Help → About), the switcher version (`claude-account-switcher -version` prints it, and the first line of `switcher.log` names it), the last 30 lines of `switcher.log` around the problem, and what you did, what you expected and what happened instead. Do not paste tokens, cookies or `config.json`.
+</details>
 
-**The account did not change after switching.**
+<details>
+<summary><b>The account did not change after switching.</b></summary>
+
 A switch closes Claude, replaces the sign-in while it is closed, and starts Claude again. A window that stays open never changes account. If the menu item of the account is already checked, clicking it does nothing. `-status` marks the account the switcher reads from Claude's config.
 
-**The model did not change after switching.**
+</details>
+
+<details>
+<summary><b>The model did not change after switching.</b></summary>
+
 The switcher does not change the model. It saves and restores only the three sign-in entries in `config.json` and the cookie files; every other entry in `config.json` is left as Claude had it.
+
+</details>
+
+<details>
+<summary><b>What makes a useful bug report?</b></summary>
+
+- The Claude desktop version (Help → About)
+- The switcher version: `claude-account-switcher -version` prints it, and the first line of `switcher.log` names it
+- The last 30 lines of `switcher.log` around the problem
+- What you did, what you expected and what happened instead
+
+Do not paste tokens, cookies or `config.json`.
+
+</details>
 
 ## Caveats
 
-This relies on how the Claude desktop app stores its files today, not on a published interface. An app update can change that. When it does, the switcher fails loudly, restores its backup and says so in the menu. It does not guess.
+> [!NOTE]
+> This relies on how the Claude desktop app stores its files today, not on a published interface. An app update can change that. When it does, the switcher fails loudly, restores its backup and says so in the menu. It does not guess.
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
-Got a Mac? A [macOS test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml) helps a lot, even if everything just worked.
-Running Linux? A [Linux test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=linux_report.yml) helps the same way.
-Found a security problem? Please report it privately, see [SECURITY.md](SECURITY.md).
-If the switcher saves you time, a star helps other Claude users find it.
+- 🐛 Bug reports, ideas and pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
+- 🍎 Got a Mac? A [macOS test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml) helps a lot, even if everything just worked.
+- 🐧 Running Linux? A [Linux test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=linux_report.yml) helps the same way.
+- 🔒 Found a security problem? Please report it privately, see [SECURITY.md](SECURITY.md).
+- ⭐ If the switcher saves you time, a star helps other Claude users find it.
 
 ## License
 
