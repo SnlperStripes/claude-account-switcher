@@ -362,6 +362,9 @@ Yes, if you turn it on, on Windows and Linux. With **Switch Claude Code in the t
 **Do my sign-ins leave my machine?**
 No. Tokens stay exactly as Claude and Claude Code stored them, and the only server they ever go to is `api.anthropic.com`. The only other request is a daily check on GitHub for a new version, which sends nothing about you and can be turned off, see [How it works](#how-it-works).
 
+**Can my Claude accounts get suspended?**
+That is Anthropic's decision under its own terms, and it does not always say why. The switcher only swaps sign-ins on your machine and talks to no server but `api.anthropic.com`, but Anthropic can still see that several accounts are used from one device and one connection. We know of a case where three paid accounts were suspended together: all three were signed up with forwarding aliases (Proton's SimpleLogin) and paid with the same card. What helps, as far as we can tell: a real mailbox of its own for every account instead of a forwarding alias, and no more than two accounts on one payment card. That is a precaution from experience, not a limit Anthropic has published. A suspended account can be appealed through Claude support.
+
 **How do I update?**
 The menu says so when a new version is out; click it and the switcher updates itself and restarts. Or download the new file and start it, it replaces the running one. With winget, run `winget upgrade SnlperStripes.ClaudeAccountSwitcher`. Your accounts and settings stay in the data folder.
 
