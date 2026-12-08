@@ -30,6 +30,7 @@ type tray struct {
 	custom     *systray.MenuItem
 	add        *systray.MenuItem
 	importNow  *systray.MenuItem
+	deletions  *systray.MenuItem
 	autostart  *systray.MenuItem
 	lastIcon   string
 	updates    chan struct{}
@@ -72,6 +73,9 @@ func (t *tray) onReady() {
 		tr("Restart Claude on its sign-in screen, your current account is kept", "重启 Claude 并打开登录页面，当前账号会保留"))
 	t.importNow = systray.AddMenuItem(tr("Import chats from all accounts", "导入所有账号的聊天"),
 		tr("Restart Claude so every chat shows up in this account", "重启 Claude，让所有聊天都显示在当前账号中"))
+	t.deletions = systray.AddMenuItemCheckbox(tr("Sync chat deletions", "聊天同步删除"),
+		tr("On every switch, chats deleted in another account after this was turned on are deleted here too, transcripts included",
+			"每次切换时，开启后在其他账号删掉的聊天也会从当前账号删除，包括聊天记录文件"), false)
 	systray.AddSeparator()
 	// Rewriting an enabled entry keeps its path current and adds the Task
 	// Manager record that entries from before v0.1.2 are missing.
@@ -127,6 +131,8 @@ func (t *tray) onReady() {
 				go t.s.run(tr("Add account", "添加账号"), t.s.addAccount)
 			case <-t.importNow.ClickedCh:
 				go t.s.run(tr("Import", "导入"), t.s.importChats)
+			case <-t.deletions.ClickedCh:
+				t.s.setSyncDeletions(!t.deletions.Checked())
 			case <-t.autostart.ClickedCh:
 				if err := setAutostart(!t.autostart.Checked()); err != nil {
 					t.s.setStatus(tr("Start at login: ", "开机时启动：") + err.Error())
@@ -243,6 +249,7 @@ func (t *tray) render() {
 	setChecked(t.model, snap.ModelLimit)
 	setChecked(t.cli, snap.CLIFollow)
 	setChecked(t.notify, snap.Notify)
+	setChecked(t.deletions, snap.SyncDeletions)
 	for i, item := range t.thresholds {
 		setChecked(item, thresholds[i] == snap.Threshold)
 	}
