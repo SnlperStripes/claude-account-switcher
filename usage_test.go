@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -275,5 +276,51 @@ func TestUsageTextShowsModelLimit(t *testing.T) {
 	a.Usage.Model = 100
 	if got, want := usageText(a, 96, now), "5h 20% · week 40%, resets Thu 12:00 · Fable 100% until Thu 12:00"; got != want {
 		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+// A saved sign-in whose tokens have only run out is not signed out: Claude
+// renews them when it runs as that account (issue #101).
+func TestPickToken(t *testing.T) {
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	ms := func(d time.Duration) int64 { return now.Add(d).UnixMilli() }
+	cache := func(entries map[string]int64) []byte {
+		m := map[string]any{}
+		for k, exp := range entries {
+			m[k] = map[string]any{"token": "t" + k[len(k)-1:], "expiresAt": exp}
+		}
+		data, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	const scopes = ":org:aud:user:inference user:profile"
+
+	got, err := pickToken(cache(map[string]int64{
+		"acct:a|c" + scopes + " 1": ms(time.Hour),
+		"acct:a|c" + scopes + " 2": ms(2 * time.Hour),
+		"acct:a|c:org:aud:other 3": ms(3 * time.Hour),
+		"acct:b|c" + scopes + " 4": ms(4 * time.Hour),
+	}), "a", now)
+	if err != nil || got != "t2" {
+		t.Fatalf("got %q, %v; want the newest token of a with the profile scope", got, err)
+	}
+
+	_, err = pickToken(cache(map[string]int64{
+		"acct:a|c" + scopes + " 1": ms(-48 * time.Hour),
+		"acct:a|c" + scopes + " 2": ms(-time.Hour),
+	}), "a", now)
+	var stale *tokenExpired
+	if !errors.As(err, &stale) || errors.Is(err, errSignedOut) {
+		t.Fatalf("only run out: %v, want tokenExpired and not signed out", err)
+	}
+	if !stale.at.Equal(now.Add(-time.Hour)) {
+		t.Errorf("ran out at %v, want the newest token's end", stale.at)
+	}
+
+	_, err = pickToken(cache(map[string]int64{"acct:b|c" + scopes + " 1": ms(time.Hour)}), "a", now)
+	if !errors.Is(err, errSignedOut) || errors.As(err, &stale) {
+		t.Fatalf("no token of the account: %v, want signed out", err)
 	}
 }

@@ -305,8 +305,11 @@ func appName() string { return tr("Claude Account Switcher", "Claude 账号切�
 var menuTab = map[bool]string{true: "\t", false: "    "}[runtime.GOOS == "windows"]
 
 func usageText(a Account, threshold float64, now time.Time) string {
-	if a.Problem == signedOut {
+	switch a.Problem {
+	case signedOut:
 		return tr(signedOut, "登录已失效，请重新添加")
+	case staleSignIn:
+		return tr(staleSignIn, "一段时间未使用，切换到该账号即可更新")
 	}
 	if a.Problem != "" {
 		return a.Problem

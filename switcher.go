@@ -78,7 +78,9 @@ const (
 
 const (
 	// signedOut is kept in state.json as an account's problem and translated for the menu.
-	signedOut        = "signed out, add it again"
+	signedOut = "signed out, add it again"
+	// staleSignIn is kept like signedOut, for a saved sign-in that only ran out.
+	staleSignIn      = "not used for a while, switch to it to update"
 	defaultThreshold = 96
 	// An auto switch only goes to an account with this much room below the threshold.
 	autoHeadroom = 10
@@ -319,6 +321,7 @@ func (s *switcher) check(ctx context.Context) (string, func() error) {
 
 		s.mu.Lock()
 		var limited *rateLimited
+		var stale *tokenExpired
 		if errors.As(err, &limited) {
 			s.strikes[j.uuid]++
 			wait := limited.after
@@ -341,7 +344,16 @@ func (s *switcher) check(ctx context.Context) (string, func() error) {
 			switch {
 			case err == nil:
 				a.Usage, a.Problem = u, ""
+			case errors.As(err, &stale):
+				// Said once, not at every check.
+				if a.Problem != staleSignIn {
+					log.Printf("usage %s: %v, Claude renews it when it runs as this account", a.label(), err)
+				}
+				a.Problem = staleSignIn
 			case errors.Is(err, errSignedOut):
+				if a.Problem != signedOut {
+					log.Printf("usage %s: %v", a.label(), err)
+				}
 				a.Problem = signedOut
 			case limited != nil:
 				// Logged above; the last numbers stay until the next try.

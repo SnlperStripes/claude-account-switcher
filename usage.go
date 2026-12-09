@@ -114,7 +114,7 @@ func apiGet(ctx context.Context, token, path string, out any) error {
 	case http.StatusOK:
 		return json.NewDecoder(res.Body).Decode(out)
 	case http.StatusUnauthorized:
-		return errSignedOut
+		return fmt.Errorf("%w: %s answered %s", errSignedOut, path, res.Status)
 	case http.StatusTooManyRequests:
 		wait, _ := strconv.Atoi(res.Header.Get("Retry-After"))
 		return &rateLimited{after: time.Duration(wait) * time.Second}
@@ -122,7 +122,16 @@ func apiGet(ctx context.Context, token, path string, out any) error {
 	return fmt.Errorf("%s: %s", path, res.Status)
 }
 
-var errSignedOut = errors.New("sign-in expired")
+var errSignedOut = errors.New("signed out")
+
+// tokenExpired is a saved sign-in whose tokens have all run out, the newest at
+// at. Claude renews them when it runs as that account, so the account is not
+// signed out: it was only not used for a while.
+type tokenExpired struct{ at time.Time }
+
+func (e *tokenExpired) Error() string {
+	return "the saved sign-in ran out " + e.at.Format(time.DateTime)
+}
 
 // rateLimited is a 429. after is the server's Retry-After, zero when it gave none.
 type rateLimited struct{ after time.Duration }
@@ -226,6 +235,12 @@ func accessToken(cacheValue, account string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return pickToken(plain, account, time.Now())
+}
+
+// pickToken returns the account's newest token in the decrypted cache plain,
+// when it has not run out at now.
+func pickToken(plain []byte, account string, now time.Time) (string, error) {
 	var cache map[string]struct {
 		Token     string `json:"token"`
 		ExpiresAt int64  `json:"expiresAt"`
@@ -234,17 +249,19 @@ func accessToken(cacheValue, account string) (string, error) {
 		return "", err
 	}
 	best, bestExp := "", int64(0)
-	now := time.Now().UnixMilli()
 	for k, v := range cache {
-		if !strings.HasPrefix(k, "acct:"+account+"|") || !strings.Contains(k, "user:profile") {
+		if !strings.HasPrefix(k, "acct:"+account+"|") || !strings.Contains(k, "user:profile") || v.Token == "" {
 			continue
 		}
-		if v.ExpiresAt > now && v.ExpiresAt > bestExp {
+		if v.ExpiresAt > bestExp {
 			best, bestExp = v.Token, v.ExpiresAt
 		}
 	}
-	if best == "" {
-		return "", errSignedOut
+	switch {
+	case best == "":
+		return "", fmt.Errorf("%w: the saved sign-in holds no token of this account", errSignedOut)
+	case bestExp <= now.UnixMilli():
+		return "", &tokenExpired{at: time.UnixMilli(bestExp)}
 	}
 	return best, nil
 }

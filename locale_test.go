@@ -68,6 +68,9 @@ func TestUsageTextChinese(t *testing.T) {
 	if got, want := usageText(Account{Problem: signedOut}, 96, now), "登录已失效，请重新添加"; got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
+	if got, want := usageText(Account{Problem: staleSignIn}, 96, now), "一段时间未使用，切换到该账号即可更新"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
 	if got, want := usageText(Account{}, 96, now), "用量未知"; got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
