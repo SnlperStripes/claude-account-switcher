@@ -65,6 +65,10 @@ type State struct {
 	CLIFollow bool `json:"cliFollow,omitempty"`
 	// NoNotifications turns the desktop notifications off.
 	NoNotifications bool `json:"noNotifications,omitempty"`
+	// SyncDeletions removes, on every switch, the chats deleted in another
+	// account since SyncDeletionsSince, when it was turned on.
+	SyncDeletions      bool      `json:"syncDeletions,omitempty"`
+	SyncDeletionsSince time.Time `json:"syncDeletionsSince,omitempty"`
 }
 
 // switchCause says why a switch happened.
@@ -737,6 +741,7 @@ func (s *switcher) switchTo(uuid string, cause switchCause) (err error) {
 		if err := restoreProfile(s.app(), s.profileDir(uuid)); err != nil {
 			return fmt.Errorf(tr("restore sign-in: %w", "恢复登录：%w"), err)
 		}
+		s.importDeletions(target)
 		n, err := syncSessions(s.app().sessionsDir(), target.UUID, target.Org)
 		log.Printf("switched to %s, %d chats imported", target.label(), n)
 		s.importProjects(target)
@@ -818,6 +823,7 @@ func (s *switcher) importInto(active string) error {
 	} else if err := s.saveActive(active); err != nil {
 		return fmt.Errorf(tr("save current sign-in: %w", "保存当前登录：%w"), err)
 	}
+	s.importDeletions(a)
 	n, err := syncSessions(s.app().sessionsDir(), a.UUID, a.Org)
 	log.Printf("%d chats imported into %s", n, a.label())
 	s.importProjects(a)
@@ -854,6 +860,41 @@ func (s *switcher) importProjects(a *Account) {
 		return
 	}
 	log.Printf("%d projects imported into %s", n, a.label())
+}
+
+// importDeletions removes from a the chats deleted in another account, when
+// Sync chat deletions is on. Removed entries are kept in chat-backups.
+func (s *switcher) importDeletions(a *Account) {
+	s.mu.Lock()
+	on, since := s.st.SyncDeletions, s.st.SyncDeletionsSince
+	s.mu.Unlock()
+	// Without the time it was turned on, every deletion ever made would count.
+	if !on || since.IsZero() {
+		return
+	}
+	root := filepath.Join(s.dir, "chat-backups")
+	now := time.Now()
+	n, m, err := syncDeletions(s.app().sessionsDir(), a.UUID, a.Org, projectsDir(),
+		filepath.Join(root, now.Format("20060102-150405")), since, runningChats(projectsDir(), now))
+	pruneBackups(root)
+	if err != nil {
+		log.Printf("deleted chats not all removed from %s: %v", a.label(), err)
+	}
+	log.Printf("%d deleted chats and %d transcripts removed from %s", n, m, a.label())
+}
+
+func (s *switcher) setSyncDeletions(on bool) {
+	s.mu.Lock()
+	if on && !s.st.SyncDeletions {
+		s.st.SyncDeletionsSince = time.Now()
+	}
+	if !on {
+		s.st.SyncDeletionsSince = time.Time{}
+	}
+	s.st.SyncDeletions = on
+	s.saveState()
+	s.mu.Unlock()
+	s.onChange()
 }
 
 func (s *switcher) setAuto(on bool) {
@@ -904,6 +945,8 @@ type snapshot struct {
 	CLIFollow bool
 	CLINote   string
 	Notify    bool
+	// SyncDeletions is the Sync chat deletions setting.
+	SyncDeletions bool
 }
 
 func (s *switcher) snapshot() snapshot {
@@ -911,7 +954,7 @@ func (s *switcher) snapshot() snapshot {
 	defer s.mu.Unlock()
 	snap := snapshot{Active: s.active, AutoSwitch: s.st.AutoSwitch, SpendWeekly: s.st.SpendWeekly, ModelLimit: s.st.ModelLimit, Threshold: s.st.Threshold,
 		Status: s.status, Note: s.autoNote(time.Now()), Busy: s.busy.Load(), CLIFollow: s.st.CLIFollow, CLINote: s.cli.note,
-		Notify: !s.st.NoNotifications}
+		Notify: !s.st.NoNotifications, SyncDeletions: s.st.SyncDeletions}
 	if !s.st.NoUpdateCheck && newerVersion(s.st.LatestVersion, version) {
 		snap.Update = s.st.LatestVersion
 	}
