@@ -739,6 +739,7 @@ func (s *switcher) switchTo(uuid string, cause switchCause) (err error) {
 		}
 		n, err := syncSessions(s.app().sessionsDir(), target.UUID, target.Org)
 		log.Printf("switched to %s, %d chats imported", target.label(), n)
+		s.importArchive(target)
 		s.importProjects(target)
 		s.importTasks(active, target)
 		return err
@@ -820,6 +821,7 @@ func (s *switcher) importInto(active string) error {
 	}
 	n, err := syncSessions(s.app().sessionsDir(), a.UUID, a.Org)
 	log.Printf("%d chats imported into %s", n, a.label())
+	s.importArchive(a)
 	s.importProjects(a)
 	s.importTasks(active, a)
 	return err
@@ -843,6 +845,18 @@ func (s *switcher) importTasks(from string, a *Account) {
 		return
 	}
 	log.Printf("%d scheduled tasks updated in %s", n, a.label())
+}
+
+// importArchive gives a the archive state each chat got last, in any account.
+// A failure only leaves the archive state per account, so it is logged and
+// the switch goes on.
+func (s *switcher) importArchive(a *Account) {
+	n, err := syncArchive(s.app().sessionsDir(), a.UUID, a.Org)
+	if err != nil {
+		log.Printf("archive state not synced into %s: %v", a.label(), err)
+		return
+	}
+	log.Printf("%d chats archived or unarchived in %s", n, a.label())
 }
 
 // importProjects copies the projects of all accounts into a. A failure only

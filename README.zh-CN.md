@@ -276,6 +276,7 @@ Claude 的数据目录因系统和安装方式而异：
 | 定时任务 | `claude-code-sessions/<account>/<organization>/scheduled-tasks.json` | 让所有账号使用同一份任务列表。切换离开的账号保存着你最新的修改；各副本的运行时间会合并，在一个账号中已运行的时段不会在下一个账号中再次运行。在某个账号中删除的任务会从所有账号中移除。在两个账号中分别创建的同一任务（名称和时间相同）只保留一份，即最近编辑过提示词的那份 |
 | 项目分组 | `local-agent-mode-sessions/<account>/<organization>/spaces.json` | 添加缺失项目、更新较旧的项目，从不删除。不复制另一个组织的 claude.ai 项目链接，在某个账号中删除的项目也不会被复制回来 |
 | 因切换而停住的聊天 | 其 `local_<id>.json` 中的 `interruptedByQuitAt` | 为你选择继续的聊天写入 Claude 自己的退出标记，并从其他账号的副本和你取消勾选的聊天中移除 |
+| 已归档聊天 | `local_<id>.json` 中的 `isArchived`，以及条目旁的 `archived-sessions.idx` | 以最后写入的副本为准，让所有账号的归档状态一致：在一个账号中归档或取消归档的聊天，在所有账号中都一样；同时让归档列表与条目保持一致 |
 | Claude 最后一次保存的设置 | `config.json.journal` | 切换前，若 Claude 下次启动时会采用它且它是有效的 JSON，就先把它写入 `config.json`；其他日志都会被删除。它不是切换器认识的格式时，或者这期间 Claude 又被启动或保存了设置时，切换会取消，两个文件都保持原样 |
 | 聊天正文 | `~/.claude/projects` | 读取最近 30 分钟内有写入的对话末尾，判断哪些聊天正在回复中。从不写入。这些内容本来就由所有账号共享 |
 | Claude Code 登录信息（仅在开启终端选项时） | `~/.claude/.credentials.json` 中的 `claudeAiOauth` 及该 claude.ai 账号的其他字段；`~/.claude.json` 中的 `oauthAccount`。设置了 `CLAUDE_CONFIG_DIR` 时，两个文件都位于该目录中 | 把当前字段复制到切换器的文件夹，放入新账号已保存的字段，并像 `/login` 一样清除该文件中与账号相关的缓存。操作期间持有 Claude Code 自己刷新 Token 时使用的锁。MCP 服务器的 Token 和其他字段保持不动。两次切换之间只读取这些文件，用来保持当前登录账号的副本为最新 |
