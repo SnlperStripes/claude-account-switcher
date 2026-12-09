@@ -141,6 +141,8 @@ From then on, click an account to switch. With only one account, step 1 is all t
 
 > [!IMPORTANT]
 > **Never use Sign out in Claude to change accounts.** Signing out can end that sign-in on Anthropic's side, and the switcher's saved copy stops working. The account then shows "signed out, add it again". Use **Add account…** to sign it in once more.
+>
+> An account you have not used for a while can show "not used for a while, switch to it to update" instead. It is still signed in: Claude renews its sign-in the next time you switch to it, and its usage shows again.
 
 ## Auto-switch
 
