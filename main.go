@@ -39,13 +39,10 @@ func main() {
 		return
 	}
 
-	// The home folder, because the Store app redirects AppData for everything
-	// it starts but leaves the home folder alone.
-	home, err := os.UserHomeDir()
+	dir, err := dataDir()
 	if err != nil {
 		log.Fatal(err)
 	}
-	dir := filepath.Join(home, ".claude-account-switcher")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		log.Fatal(err)
 	}
@@ -84,6 +81,16 @@ func main() {
 	systray.Run(t.onReady, func() {})
 }
 
+// dataDir is the switcher's folder in the home folder, because the Store app
+// redirects AppData for everything it starts but leaves the home folder alone.
+func dataDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".claude-account-switcher"), nil
+}
+
 // setupLog adds to switcher.log; only startLogOver starts it over.
 // A tray app has no usable stderr on Windows, so only -status also prints there.
 // A panic or fatal error goes to the log too, or a crash would leave no trace.
@@ -109,7 +116,7 @@ func logFile(dir string) string { return filepath.Join(dir, "switcher.log") }
 // it, starts an overlong log at logPath over: no other tray writes to the
 // log now. A start that finds a tray running leaves the log alone.
 func lockTray(network, addr, logPath string) (net.Listener, bool) {
-	lock, ok := lockInstance(network, addr)
+	lock, ok := takeInstance(network, addr)
 	if ok {
 		startLogOver(logPath)
 	}
@@ -162,13 +169,13 @@ func statusJSON(snap snapshot, now time.Time) ([]byte, error) {
 // that ran now may have changed the file before it quit, and one that
 // starts meanwhile owns the file from then on.
 func startStatus(s *switcher, network, addr string) {
-	trayAtStart := trayRunning(network, addr)
+	trayAtStart := trayHolds(network, addr)
 	if !trayAtStart {
 		// No tray starts the log over, so -status does, or a status bar
 		// that runs it often would grow the log without end.
 		startLogOver(logFile(s.dir))
 	}
-	s.ownsState = func() bool { return !trayAtStart && !trayRunning(network, addr) }
+	s.ownsState = func() bool { return !trayAtStart && !trayHolds(network, addr) }
 }
 
 // printStatus checks once and prints what the menu would show. It only reports:
