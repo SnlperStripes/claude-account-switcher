@@ -270,7 +270,7 @@ Claude keeps its sign-in in two places inside its data folder:
 | --- | --- | --- |
 | Sign-in tokens | `config.json`: `oauth:tokenCacheV2`, `oauth:tokenCache`, `lastKnownAccountUuid` | Saves and restores these three entries, leaves every other entry untouched. Calls a switch off when `config.json`, or the last save Claude left in `config.json.journal`, has another token cache (`oauth:tokenCache…`), as a Claude update might add. Claude's other `oauth:` state stays as it is |
 | Web session | `Network/Cookies` | Saves and restores the file while Claude is closed |
-| Chat list | `claude-code-sessions/<account>/<organization>/local_<id>.json` | Copies missing entries in, refreshes older ones, never deletes |
+| Chat list | `claude-code-sessions/<account>/<organization>/local_<id>.json` | Copies missing entries in, refreshes older ones, never deletes. Each account keeps its own Remote Control sessions (`bridgeSessionIds`, `cloudSessionId`, `remoteControlKeptServerCopyId`), star (`isStarred`) and connectors (`remoteMcpServersConfig`, `enabledMcpTools`, `connectorWireNames`) for a chat: a refreshed entry keeps the account's own, and a new copy starts without them. The connectors withheld from a chat (`withheldConnectorHosts`) come with the newest copy, like the rest of the entry |
 | Deleted chats | `deleted_<id>` next to the entries | Reads them, so a deleted chat is never copied back |
 | Projects | `local-agent-mode-sessions/<account>/<organization>/spaces.json` | Adds missing projects, refreshes older ones, never deletes. Leaves out the claude.ai project link of the other organization, and a project you deleted in an account is not copied back |
 | Scheduled tasks | `claude-code-sessions/<account>/<organization>/scheduled-tasks.json` | Gives every account the same list. The account you switch away from has your latest edits, and the run times of all copies are merged, so a slot that ran in one account does not run again in the next. A task you delete in one account goes away in all of them. The same task set up in two accounts (same name and schedule) is kept once, the copy whose prompt you edited last |
@@ -355,7 +355,7 @@ Install the switcher, add each account once with **Add account…**, then pick a
 <details>
 <summary><b>What happens to my Claude Code chats when I switch accounts?</b></summary>
 
-They come along. The switcher copies the chat list and projects of your other accounts into the one you switch to, so the chat you were in shows up in the sidebar and you can keep going.
+They come along. The switcher copies the chat list and projects of your other accounts into the one you switch to, so the chat you were in shows up in the sidebar and you can keep going. Each account keeps its own Remote Control sessions, star and connectors for a chat.
 
 </details>
 

@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -194,6 +196,183 @@ func TestSyncSessionsKeepsRemoteSessionsPerAccount(t *testing.T) {
 	}
 }
 
+// A star and the connectors belong to the account that set them. A newer
+// copy from another account brings neither, and a new copy has none.
+func TestSyncSessionsKeepsStarAndConnectorsPerAccount(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "a", "oa", "local_one.json"), `{"cliSessionId":"one","title":"Starred in A","lastActivityAt":300,"isStarred":true,"remoteMcpServersConfig":["A"],"enabledMcpTools":{"a":true},"connectorWireNames":{"a":"a"},"withheldConnectorHosts":[]}`)
+	write(t, filepath.Join(root, "a", "oa", "local_two.json"), `{"cliSessionId":"two","title":"Starred in B","lastActivityAt":300}`)
+	one, two := filepath.Join(root, "b", "ob", "local_one.json"), filepath.Join(root, "b", "ob", "local_two.json")
+	write(t, one, `{"cliSessionId":"one","title":"Old","lastActivityAt":100,"remoteMcpServersConfig":["B"],"enabledMcpTools":{"b":false},"withheldConnectorHosts":["mcp.example.com"]}`)
+	write(t, two, `{"cliSessionId":"two","title":"Old","lastActivityAt":100,"isStarred":true}`)
+	for i := range 2 {
+		n, err := syncSessions(root, "b", "ob")
+		if err != nil || (i == 0 && n != 2) || (i == 1 && n != 0) {
+			t.Fatalf("sync %d = %d, %v", i, n, err)
+		}
+	}
+	for path, want := range map[string]string{
+		one: `{"cliSessionId":"one","title":"Starred in A","lastActivityAt":300,"remoteMcpServersConfig":["B"],"enabledMcpTools":{"b":false},"withheldConnectorHosts":[]}`,
+		two: `{"cliSessionId":"two","title":"Starred in B","lastActivityAt":300,"isStarred":true}`,
+	} {
+		var w map[string]any
+		if err := json.Unmarshal([]byte(want), &w); err != nil {
+			t.Fatal(err)
+		}
+		if got := readJSON(t, path); !reflect.DeepEqual(got, w) {
+			t.Fatalf("%s\n got %v\nwant %v", filepath.Base(path), got, w)
+		}
+	}
+
+	if _, err := syncSessions(root, "c", "oc"); err != nil {
+		t.Fatal(err)
+	}
+	fresh := readJSON(t, filepath.Join(root, "c", "oc", "local_one.json"))
+	if fresh["title"] != "Starred in A" {
+		t.Fatalf("new account got %v", fresh)
+	}
+	for _, k := range accountLocalKeys {
+		if _, ok := fresh[k]; ok {
+			t.Fatalf("new account got another account's %s", k)
+		}
+	}
+}
+
+// The connectors withheld from a chat come with the newest copy, like the
+// rest of the entry: a first copy keeps them, and a refresh takes the
+// newer copy's.
+func TestSyncSessionsCopiesWithheldConnectors(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "a", "oa", "local_one.json"), `{"cliSessionId":"one","lastActivityAt":300,"withheldConnectorHosts":["slack.example.com"]}`)
+	own := filepath.Join(root, "b", "ob", "local_one.json")
+	write(t, own, `{"cliSessionId":"one","lastActivityAt":100,"withheldConnectorHosts":["drive.example.com"]}`)
+	for _, account := range []string{"b", "c"} {
+		if n, err := syncSessions(root, account, "o"+account); err != nil || n != 1 {
+			t.Fatalf("sync into %s = %d, %v", account, n, err)
+		}
+	}
+	for _, path := range []string{own, filepath.Join(root, "c", "oc", "local_one.json")} {
+		if got := readJSON(t, path)["withheldConnectorHosts"]; !reflect.DeepEqual(got, []any{"slack.example.com"}) {
+			t.Fatalf("%s withholds %v; want the newest copy's", path, got)
+		}
+	}
+}
+
+// Bringing an old chat along is no sign that anyone is at work in Claude:
+// an entry written with some of the account's own, as a refresh or as a
+// first copy, gets the time of the copy it came from, as a plain copy does.
+func TestSyncSessionsLeavesLastChatWrite(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "a", "oa", "local_one.json")
+	write(t, src, `{"cliSessionId":"one","lastActivityAt":300,"isStarred":true,"remoteMcpServersConfig":["A"]}`)
+	own := filepath.Join(root, "b", "ob", "local_one.json")
+	write(t, own, `{"cliSessionId":"one","lastActivityAt":100,"remoteMcpServersConfig":["B"]}`)
+	at := time.Now().Add(-2 * time.Hour).Truncate(time.Second)
+	for path, when := range map[string]time.Time{src: at, own: at.Add(-time.Hour)} {
+		if err := os.Chtimes(path, when, when); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, account := range []string{"b", "c"} {
+		if n, err := syncSessions(root, account, "o"+account); err != nil || n != 1 {
+			t.Fatalf("sync into %s = %d, %v", account, n, err)
+		}
+		if got := lastChatWrite(root); !got.Equal(at) {
+			t.Fatalf("after the sync into %s the last chat write is %v; want the source's %v", account, got, at)
+		}
+		dst := filepath.Join(root, account, "o"+account, "local_one.json")
+		if info, err := os.Stat(dst); err != nil || !info.ModTime().Equal(at) {
+			t.Fatalf("entry written into %s: %v, %v; want the source's time %v", account, info, err, at)
+		}
+	}
+	if got := readJSON(t, own)["remoteMcpServersConfig"]; !reflect.DeepEqual(got, []any{"B"}) {
+		t.Fatalf("refresh did not keep the account's connectors: %v", got)
+	}
+}
+
+// A copy writes what it read and looked at, with the source's time, and
+// writes nothing when the source cannot be read. Copying the source again
+// by its path would bring what changed since, or remove the target's entry
+// once the source was gone.
+func TestImportEntryWritesWhatItRead(t *testing.T) {
+	dir := t.TempDir()
+	src, dst := filepath.Join(dir, "src.json"), filepath.Join(dir, "dst.json")
+	own := `{"cliSessionId":"c1","lastActivityAt":100,"bridgeSessionIds":["s"],"remoteMcpServersConfig":["X"],"enabledMcpTools":{"a":true,"b":false}}`
+	write(t, dst, own)
+	for _, hasDst := range []bool{true, false} {
+		if err := importEntry(src, dst, hasDst); err == nil {
+			t.Fatal("copied a source that is not there")
+		}
+		if read(t, dst) != own {
+			t.Fatal("a source that could not be read changed the target")
+		}
+	}
+	defer func(f func(string)) { entryRead = f }(entryRead)
+	at := time.Now().Add(-time.Hour).Truncate(time.Second)
+	// Between the read and the write, the source goes away, or another
+	// account starts a Remote Control session in the chat and saves its
+	// entry anew in the source's place.
+	for how, change := range map[string]func() error{
+		"removed": func() error { return os.Remove(src) },
+		"replaced": func() error {
+			newer := src + ".new"
+			if err := os.WriteFile(newer, []byte(`{"cliSessionId":"c1","lastActivityAt":400,"bridgeSessionIds":["other"]}`), 0o600); err != nil {
+				return err
+			}
+			return os.Rename(newer, src)
+		},
+	} {
+		for _, c := range []struct {
+			entry, want string
+			hasDst      bool
+		}{
+			{`{"cliSessionId":"c1",  "lastActivityAt":200}`, "", false},
+			// The target's own Remote Control session and connectors are
+			// the same, in other spacing and key order: nothing to keep.
+			{`{"cliSessionId":"c1",  "lastActivityAt":300, "bridgeSessionIds":[ "s" ], "remoteMcpServersConfig":["X"], "enabledMcpTools":{"b":false,"a":true}}`, "", true},
+			// The connectors differ: the target keeps its own.
+			{
+				`{"cliSessionId":"c1","lastActivityAt":300,"bridgeSessionIds":["s"],"remoteMcpServersConfig":["Y"],"enabledMcpTools":{"a":true,"b":false}}`,
+				`{"cliSessionId":"c1","lastActivityAt":300,"bridgeSessionIds":["s"],"remoteMcpServersConfig":["X"],"enabledMcpTools":{"a":true,"b":false}}`,
+				true,
+			},
+		} {
+			write(t, dst, own)
+			write(t, src, c.entry)
+			if err := os.Chtimes(src, at, at); err != nil {
+				t.Fatal(err)
+			}
+			var changed string
+			var changeErr error
+			entryRead = func(path string) { changed, changeErr = path, change() }
+			if err := importEntry(src, dst, c.hasDst); err != nil {
+				t.Fatalf("source %s: %v", how, err)
+			}
+			if changed != src || changeErr != nil {
+				t.Fatalf("source %s: the source was changed at %q between the read and the write: %v", how, changed, changeErr)
+			}
+			info, err := os.Stat(dst)
+			if err != nil {
+				t.Fatalf("source %s: %v", how, err)
+			}
+			got, want := read(t, dst), c.entry
+			if c.want != "" {
+				var w map[string]any
+				if err := json.Unmarshal([]byte(c.want), &w); err != nil {
+					t.Fatal(err)
+				}
+				if reflect.DeepEqual(readJSON(t, dst), w) {
+					got = c.want
+				}
+				want = c.want
+			}
+			if got != want || !info.ModTime().Equal(at) {
+				t.Fatalf("source %s: copy = %q from %v; want %q from %v", how, got, info.ModTime(), want, at)
+			}
+		}
+	}
+}
+
 func readJSON(t *testing.T, path string) map[string]any {
 	t.Helper()
 	var m map[string]any
@@ -203,17 +382,62 @@ func readJSON(t *testing.T, path string) map[string]any {
 	return m
 }
 
+// A write that fails is reported and leaves the destination as it was. It
+// removes the temporary file it made, and nothing else that has a name
+// like it.
 func TestSyncSessionsReportsWriteFailure(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "a", "oa", "local_valid.json"), `{"cliSessionId":"valid","lastActivityAt":100}`)
-	if err := os.MkdirAll(filepath.Join(root, "b", "ob", "local_valid.json.switcher-tmp"), 0o700); err != nil {
-		t.Fatal(err)
+	target := filepath.Join(root, "b", "ob")
+	// A folder in the entry's place, which the copy cannot replace.
+	want := []string{"local_valid.json", "local_valid.json.switcher-tmp"}
+	for _, name := range want {
+		if err := os.MkdirAll(filepath.Join(target, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if n, err := syncSessions(root, "b", "ob"); err == nil || n != 0 {
 		t.Fatalf("sync with a blocked destination = %d, %v; want a write error", n, err)
 	}
-	if _, err := os.Stat(filepath.Join(root, "b", "ob", "local_valid.json")); !os.IsNotExist(err) {
-		t.Fatal("failed write created a target index")
+	entries, err := os.ReadDir(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			t.Fatalf("failed write left the file %s", e.Name())
+		}
+		got = append(got, e.Name())
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("after a failed write the folder holds %v; want %v", got, want)
+	}
+}
+
+// The time goes on the temporary file before it takes the entry's place.
+// When that fails, the entry stays as it was and the temporary file goes.
+func TestWriteEntryKeepsEntryWhenTimeFails(t *testing.T) {
+	dir := t.TempDir()
+	dst := filepath.Join(dir, "local_one.json")
+	write(t, dst, "old")
+	defer func(f func(string, time.Time, time.Time) error) { setFileTime = f }(setFileTime)
+	var timed string
+	setFileTime = func(path string, _, _ time.Time) error {
+		timed = path
+		return errors.New("no time for this file")
+	}
+	if err := writeEntry(dst, []byte("new"), time.Now()); err == nil {
+		t.Fatal("a time that could not be set was not reported")
+	}
+	if timed == "" || samePath(timed, dst) {
+		t.Fatalf("time set on %q; want the temporary file", timed)
+	}
+	if got := read(t, dst); got != "old" {
+		t.Fatalf("entry = %q after the failed write; want it as it was", got)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		t.Fatalf("folder holds %v, %v; want only the entry", entries, err)
 	}
 }
 

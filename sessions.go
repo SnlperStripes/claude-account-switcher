@@ -3,10 +3,14 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -129,10 +133,31 @@ func syncSessions(root, account, org string) (int, error) {
 // These keys stay with each account's own copy of the chat.
 var accountKeys = []string{"bridgeSessionIds", "cloudSessionId", "remoteControlKeptServerCopyId"}
 
+// Each account also has its own star and connectors for a chat. The app
+// shows the star from a list of starred chats it keeps per account, and from
+// that list only ever sets isStarred to true, so a star copied in from
+// another account would stay in the entry without showing in the sidebar.
+// The chat's connectors and which of their tools are on belong to the
+// account too, since each account has connectors of its own. These keys
+// stay with each account's own copy of the chat as well. The connectors
+// withheld from the chat, withheldConnectorHosts, are not among them: the
+// app matches that list by the connector's address, whichever account it
+// belongs to, so it comes with the newest copy like the rest of the entry.
+var accountLocalKeys = []string{"isStarred", "remoteMcpServersConfig", "enabledMcpTools", "connectorWireNames"}
+
 // importEntry copies another account's chat entry to dst and keeps the
-// accountKeys of the entry already at dst, or leaves them out for a new one.
+// accountKeys and accountLocalKeys of the entry already at dst, or leaves
+// them out for a new one. When that leaves the entry as it is in src, it
+// writes the bytes of src it read. Either way dst gets src's time, see
+// writeEntry. It writes nothing when src cannot be read: copying src again
+// by its path could bring bytes nobody looked at, and a src gone by then
+// would remove dst's entry, see copyFile.
 func importEntry(src, dst string, hasDst bool) error {
-	o, err := readObject(src)
+	data, at, err := readWithTime(src)
+	if err != nil {
+		return err
+	}
+	o, err := parseObject(src, data)
 	if err != nil {
 		return err
 	}
@@ -143,20 +168,94 @@ func importEntry(src, dst string, hasDst bool) error {
 		}
 	}
 	changed := false
-	for _, k := range accountKeys {
-		_, inSrc := o.get(k)
-		v, inOwn := own.get(k)
-		changed = changed || inSrc || inOwn
+	for _, k := range slices.Concat(accountKeys, accountLocalKeys) {
+		v, inSrc := o.get(k)
+		w, inOwn := own.get(k)
+		changed = changed || inSrc != inOwn || inOwn && !sameJSON(v, w)
 		if inOwn {
-			o.set(k, v)
+			o.set(k, w)
 		} else {
 			o.del(k)
 		}
 	}
-	if !changed {
-		return copyFile(src, dst)
+	entryRead(src)
+	if changed {
+		if data, err = o.encode("\t"); err != nil {
+			return err
+		}
 	}
-	return o.write(dst)
+	return writeEntry(dst, data, at)
+}
+
+// sameJSON reports whether a and b hold the same JSON value, whatever their
+// spacing or the order of their keys.
+func sameJSON(a, b json.RawMessage) bool {
+	if bytes.Equal(a, b) {
+		return true
+	}
+	x, errA := decodeJSON(a)
+	y, errB := decodeJSON(b)
+	return errA == nil && errB == nil && reflect.DeepEqual(x, y)
+}
+
+// decodeJSON reads data as any JSON value, numbers as written.
+func decodeJSON(data []byte) (any, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var v any
+	err := dec.Decode(&v)
+	return v, err
+}
+
+// readWithTime reads the file at path, and when it was last written, from
+// one open of it.
+func readWithTime(path string) ([]byte, time.Time, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	return data, info.ModTime(), nil
+}
+
+// writeEntry writes data, made from a file last written at, to dst and
+// gives dst that time too, as copyFile does: a copy, or a copy that keeps
+// some of dst's own, is no sign that anyone is at work in Claude, see
+// lastChatWrite. It writes a temporary file of its own next to dst and
+// gives it the time before it takes dst's place, so dst never shows a
+// write that did not happen. On an error it removes that file and no other.
+func writeEntry(dst string, data []byte, at time.Time) (err error) {
+	f, err := os.CreateTemp(filepath.Dir(dst), filepath.Base(dst)+".*.switcher-tmp")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err == nil {
+			return
+		}
+		if rmErr := os.Remove(f.Name()); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			err = errors.Join(err, rmErr)
+		}
+	}()
+	_, err = f.Write(data)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = setFileTime(f.Name(), at, at)
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), dst)
+	}
+	return err
 }
 
 type sessionIndex struct {
