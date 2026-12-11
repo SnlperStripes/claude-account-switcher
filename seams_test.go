@@ -45,6 +45,9 @@ func TestMain(m *testing.M) {
 	readToken = func(string, string) (string, error) {
 		panic("a test read a sign-in token, the way the usage check does; no test may reach it")
 	}
+	readSessions = func(string, string) (string, string, error) {
+		panic("a test read a sign-in token for the remote sessions; set readSessions")
+	}
 	runProgram = func(context.Context, string, ...string) *exec.Cmd {
 		panic("a test ran a program; call fakePrograms")
 	}

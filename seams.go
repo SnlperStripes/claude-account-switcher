@@ -23,5 +23,6 @@ var (
 	projectsDir   = claudeProjectsDir
 	chooseChats   = chooseResume
 	readToken     = accessToken
+	readSessions  = sessionsToken
 	runProgram    = exec.CommandContext
 )
