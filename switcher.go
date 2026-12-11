@@ -145,6 +145,8 @@ type switcher struct {
 	// none is tried again before this. Each try restarts Claude.
 	autoPause time.Time
 	cli       cliState
+	// titles keeps the remote sessions' titles like the chats' (#104).
+	titles titleState
 	// notify shows a desktop notification; nil, as in -status, shows none.
 	notify func(notice)
 	watch  watch
@@ -749,6 +751,7 @@ func (s *switcher) switchTo(uuid string, cause switchCause) (err error) {
 		s.mu.Lock()
 		s.st.LastSwitch = time.Now()
 		s.st.LastCause, s.st.LastFrom = cause, from
+		s.titlesSoon()
 		switch cause {
 		case byHand:
 			// The user's pick ends spending another account's week.
