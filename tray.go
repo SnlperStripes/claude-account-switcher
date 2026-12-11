@@ -177,6 +177,9 @@ func (t *tray) loop() {
 		t.s.refresh(ctx)
 		cancel()
 		t.s.keepCLI()
+		ctx, cancel = context.WithTimeout(context.Background(), 45*time.Second)
+		t.s.keepRemoteTitles(ctx, false)
+		cancel()
 	}
 }
 
