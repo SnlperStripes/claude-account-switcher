@@ -3,13 +3,16 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -47,6 +50,34 @@ type titleState struct {
 	done map[string]string
 	// failed holds when a remote session last could not be read or named.
 	failed map[string]time.Time
+	// note is what was last logged about the token in use.
+	note string
+}
+
+// sessionsScope is the scope Claude Code's own token has for the remote
+// sessions.
+const sessionsScope = "user:sessions:claude_code"
+
+// sessionsToken returns the account's token for the remote sessions: one with
+// sessionsScope, or else the one the usage check uses. note says which, and
+// lists the scopes of the account's saved tokens when none has
+// sessionsScope; it holds no token.
+func sessionsToken(cacheValue, account string) (token, note string, err error) {
+	data, err := base64.StdEncoding.DecodeString(cacheValue)
+	if err != nil {
+		return "", "", err
+	}
+	plain, err := decryptValue(data)
+	if err != nil {
+		return "", "", err
+	}
+	if token, err = pickScoped(plain, account, sessionsScope, time.Now()); err == nil {
+		return token, "using a token with " + sessionsScope, nil
+	}
+	note = fmt.Sprintf("no unexpired token with %s (%v); the saved tokens are %q; trying the profile token",
+		sessionsScope, err, cacheKeys(plain, account))
+	token, err = pickToken(plain, account, time.Now())
+	return token, note, err
 }
 
 // remoteChat is a chat with the remote session it uses now.
@@ -116,10 +147,19 @@ func (s *switcher) keepRemoteTitles(ctx context.Context, force bool) {
 			continue
 		}
 		if token == "" {
-			if token, err = s.tokenFor(active, active); err != nil {
+			cache, err := tokenCacheOf(s.app().configPath())
+			var note string
+			if err == nil {
+				token, note, err = readSessions(cache, active)
+			}
+			if err != nil {
 				log.Printf("remote titles: %v", err)
 				return
 			}
+			if note != "" && note != t.note {
+				log.Printf("remote titles: %s", note)
+			}
+			t.note = note
 		}
 		got, err := remoteTitle(ctx, token, a.Org, c.session)
 		if err == nil && got != c.title {
@@ -195,11 +235,22 @@ func statusErr(res *http.Response, what string) error {
 	case res.StatusCode >= 200 && res.StatusCode < 300:
 		return nil
 	case res.StatusCode == http.StatusUnauthorized:
-		return fmt.Errorf("%w: %s answered %s", errSignedOut, what, res.Status)
+		return fmt.Errorf("%w: %s answered %s%s", errSignedOut, what, res.Status, bodyExcerpt(res))
 	case res.StatusCode == http.StatusTooManyRequests:
 		return &rateLimited{}
 	}
-	return fmt.Errorf("%s answered %s", what, res.Status)
+	return fmt.Errorf("%s answered %s%s", what, res.Status, bodyExcerpt(res))
+}
+
+// bodyExcerpt is the start of an error answer's body, for the log, on one
+// line.
+func bodyExcerpt(res *http.Response) string {
+	data, _ := io.ReadAll(io.LimitReader(res.Body, 300))
+	text := strings.Join(strings.Fields(string(data)), " ")
+	if text == "" {
+		return ""
+	}
+	return ": " + text
 }
 
 // errNoSession says no path knew the remote session.

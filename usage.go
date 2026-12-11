@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -241,16 +242,24 @@ func accessToken(cacheValue, account string) (string, error) {
 // pickToken returns the account's newest token in the decrypted cache plain,
 // when it has not run out at now.
 func pickToken(plain []byte, account string, now time.Time) (string, error) {
-	var cache map[string]struct {
-		Token     string `json:"token"`
-		ExpiresAt int64  `json:"expiresAt"`
-	}
+	return pickScoped(plain, account, "user:profile", now)
+}
+
+type tokenCache map[string]struct {
+	Token     string `json:"token"`
+	ExpiresAt int64  `json:"expiresAt"`
+}
+
+// pickScoped returns the account's newest token with scope in the decrypted
+// cache plain, when it has not run out at now.
+func pickScoped(plain []byte, account, scope string, now time.Time) (string, error) {
+	var cache tokenCache
 	if err := json.Unmarshal(plain, &cache); err != nil {
 		return "", err
 	}
 	best, bestExp := "", int64(0)
 	for k, v := range cache {
-		if !strings.HasPrefix(k, "acct:"+account+"|") || !strings.Contains(k, "user:profile") || v.Token == "" {
+		if !strings.HasPrefix(k, "acct:"+account+"|") || !hasScope(k, scope) || v.Token == "" {
 			continue
 		}
 		if v.ExpiresAt > bestExp {
@@ -264,4 +273,32 @@ func pickToken(plain []byte, account string, now time.Time) (string, error) {
 		return "", &tokenExpired{at: time.UnixMilli(bestExp)}
 	}
 	return best, nil
+}
+
+// hasScope says whether a token cache key, which ends in the token's scopes
+// separated by spaces, lists scope.
+func hasScope(key, scope string) bool {
+	for _, f := range strings.Fields(key) {
+		if f == scope || strings.HasSuffix(f, ":"+scope) {
+			return true
+		}
+	}
+	return false
+}
+
+// cacheKeys lists the account's token cache keys without the account, for
+// the log: they hold the scopes of each token, never a token.
+func cacheKeys(plain []byte, account string) []string {
+	var cache tokenCache
+	if json.Unmarshal(plain, &cache) != nil {
+		return nil
+	}
+	var out []string
+	for k := range cache {
+		if rest, ok := strings.CutPrefix(k, "acct:"+account+"|"); ok {
+			out = append(out, rest)
+		}
+	}
+	sort.Strings(out)
+	return out
 }

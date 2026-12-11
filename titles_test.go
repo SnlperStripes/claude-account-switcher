@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -69,14 +70,14 @@ func titlesSetup(t *testing.T, api *fakeSessions) (*switcher, string) {
 	}
 	srv := httptest.NewServer(api)
 	t.Cleanup(srv.Close)
-	oldAPI, oldToken := sessionsAPI, readToken
-	t.Cleanup(func() { sessionsAPI, readToken = oldAPI, oldToken })
+	oldAPI, oldToken := sessionsAPI, readSessions
+	t.Cleanup(func() { sessionsAPI, readSessions = oldAPI, oldToken })
 	sessionsAPI = srv.URL
-	readToken = func(cache, account string) (string, error) {
+	readSessions = func(cache, account string) (string, string, error) {
 		if cache != "sealed" || account != "acct-a" {
 			t.Errorf("token asked for cache %q account %q", cache, account)
 		}
-		return "tok", nil
+		return "tok", "", nil
 	}
 	return s, dir
 }
@@ -175,5 +176,37 @@ func TestKeepRemoteTitlesSignedOut(t *testing.T) {
 	s.keepRemoteTitles(context.Background(), true)
 	if api.gets != 0 {
 		t.Fatalf("asked the server while signed out")
+	}
+}
+
+func TestPickScopedSessionsToken(t *testing.T) {
+	now := time.Now()
+	exp := now.Add(time.Hour).UnixMilli()
+	plain, _ := json.Marshal(map[string]any{
+		"acct:a|desk:org:aud:user:inference user:profile":                           map[string]any{"token": "profile", "expiresAt": exp},
+		"acct:a|code:org:aud:user:inference user:profile user:sessions:claude_code": map[string]any{"token": "code", "expiresAt": exp},
+	})
+	if got, err := pickScoped(plain, "a", sessionsScope, now); err != nil || got != "code" {
+		t.Fatalf("got %q, %v; want the token with the sessions scope", got, err)
+	}
+	if keys := cacheKeys(plain, "a"); len(keys) != 2 || strings.Contains(strings.Join(keys, " "), "profile\"") {
+		t.Fatalf("keys = %q", keys)
+	}
+	if hasScope("acct:a|c:o:a:user:inference user:profiles", "user:profile") {
+		t.Fatal("user:profiles read as user:profile")
+	}
+}
+
+func TestRemoteTitleLogsWhy401(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		w.Write([]byte(`{"type":"error","error":{"type":"authentication_error","message":"bad scope"}}`))
+	}))
+	defer srv.Close()
+	defer func(old string) { sessionsAPI = old }(sessionsAPI)
+	sessionsAPI = srv.URL
+	_, err := remoteTitle(context.Background(), "tok", "org", "session_a")
+	if !errors.Is(err, errSignedOut) || !strings.Contains(err.Error(), "bad scope") {
+		t.Fatalf("err = %v; want signed out with the server's reason", err)
 	}
 }
