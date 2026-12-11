@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"os/exec"
 	"time"
 )
@@ -24,4 +25,12 @@ var (
 	chooseChats   = chooseResume
 	readToken     = accessToken
 	runProgram    = exec.CommandContext
+)
+
+// Tests also step into the copy of a chat entry through these. entryRead
+// runs once importEntry has read the entries and before it writes the copy,
+// and setFileTime gives the written entry its time.
+var (
+	entryRead   = func(src string) {}
+	setFileTime = os.Chtimes
 )

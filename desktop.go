@@ -168,6 +168,11 @@ func readObject(path string) (*object, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseObject(path, data)
+}
+
+// parseObject reads data, the contents of the file at path, as an object.
+func parseObject(path string, data []byte) (*object, error) {
 	// Claude skips a leading byte order mark, as in a journal it applied.
 	data = bytes.TrimPrefix(data, utf8BOM)
 	dec := json.NewDecoder(bytes.NewReader(data))
