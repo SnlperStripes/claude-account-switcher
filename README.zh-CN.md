@@ -271,8 +271,9 @@ Claude 的数据目录因系统和安装方式而异：
 | --- | --- | --- |
 | 登录 Token | `config.json` 中的 `oauth:tokenCacheV2`、`oauth:tokenCache`、`lastKnownAccountUuid` | 保存和恢复这三个字段，其他字段不动。如果 `config.json` 或 Claude 留在 `config.json.journal` 中的最后一次保存里还有别的 Token 缓存（`oauth:tokenCache…`，Claude 更新后可能会新增），切换会取消。Claude 其他的 `oauth:` 状态保持原样 |
 | 网页登录会话 | `Network/Cookies`，部分版本位于数据目录根部 | Claude 关闭后保存和恢复该文件及其 journal 文件 |
-| 聊天列表 | `claude-code-sessions/<account>/<organization>/local_<id>.json` | 补充缺失条目，更新较旧的条目，从不删除。每个账号为聊天保留自己的 Remote Control 会话（`bridgeSessionIds`、`cloudSessionId`、`remoteControlKeptServerCopyId`）、星标（`isStarred`）和连接器（`remoteMcpServersConfig`、`enabledMcpTools`、`connectorWireNames`）：更新的条目保留本账号自己的，新导入的条目不带这些内容。对某个聊天禁用的连接器（`withheldConnectorHosts`）与条目其余部分一样，随最新的副本而来 |
-| 已删除聊天 | 条目旁的 `deleted_<id>` | 读取这些标记，已删除的聊天不会被重新导入 |
+| 聊天列表 | `claude-code-sessions/<account>/<organization>/local_<id>.json` | 补充缺失条目，更新较旧的条目。每个账号为聊天保留自己的 Remote Control 会话（`bridgeSessionIds`、`cloudSessionId`、`remoteControlKeptServerCopyId`）、星标（`isStarred`）和连接器（`remoteMcpServersConfig`、`enabledMcpTools`、`connectorWireNames`）：更新的条目保留本账号自己的，新导入的条目不带这些内容。对某个聊天禁用的连接器（`withheldConnectorHosts`）与条目其余部分一样，随最新的副本而来 |
+| 已归档聊天 | 条目中的 `isArchived`、`archiveSetAtMs` 和 `archivedInTerminalAtMs`，以及条目旁的 `archived-sessions.idx` | 在一个账号中归档或取消归档的聊天，在其他账号中也会归档或取消归档：以归档时间（`archiveSetAtMs`）或最后活动时间最晚的副本为准，只改动这三个字段。在别处归档后又继续使用过的聊天保持打开。已有的 `archived-sessions.idx` 会与条目保持一致 |
+| 已删除聊天 | 条目旁的 `deleted_<id>` | 读取这些标记，已删除的聊天不会被重新导入。在一个账号中删除的聊天，在其他账号中也会删除，除非删除后在那里继续使用过：切换器写入同样的 `deleted_<id>`，并把条目移到其数据文件夹中的 `removed-chats/<account>/<organization>`。切换器不会改动 `~/.claude/projects` 中的对话本身 |
 | 定时任务 | `claude-code-sessions/<account>/<organization>/scheduled-tasks.json` | 让所有账号使用同一份任务列表。切换离开的账号保存着你最新的修改；各副本的运行时间会合并，在一个账号中已运行的时段不会在下一个账号中再次运行。在某个账号中删除的任务会从所有账号中移除。在两个账号中分别创建的同一任务（名称和时间相同）只保留一份，即最近编辑过提示词的那份 |
 | 项目分组 | `local-agent-mode-sessions/<account>/<organization>/spaces.json` | 添加缺失项目、更新较旧的项目，从不删除。不复制另一个组织的 claude.ai 项目链接，在某个账号中删除的项目也不会被复制回来 |
 | 因切换而停住的聊天 | 其 `local_<id>.json` 中的 `interruptedByQuitAt` | 为你选择继续的聊天写入 Claude 自己的退出标记，并从其他账号的副本和你取消勾选的聊天中移除 |
