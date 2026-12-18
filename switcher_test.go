@@ -137,7 +137,7 @@ func TestSyncSessions(t *testing.T) {
 	session("b", "ob", "two", 200)
 	session("b", "ob", "mine", 50)
 
-	n, err := syncSessions(root, "b", "ob")
+	n, err := syncSessions(root, "b", "ob", root+".removed")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,12 +158,12 @@ func TestSyncSessions(t *testing.T) {
 	if at, _ := lastActivity(filepath.Join(target, "local_two.json")); at != 300 {
 		t.Fatalf("two not refreshed, activity %d", at)
 	}
-	if n, _ := syncSessions(root, "b", "ob"); n != 0 {
+	if n, _ := syncSessions(root, "b", "ob", root+".removed"); n != 0 {
 		t.Fatalf("second sync wrote %d, want 0", n)
 	}
 
 	// A brand new account gets its folder created.
-	if n, _ := syncSessions(root, "c", "oc"); n != 3 {
+	if n, _ := syncSessions(root, "c", "oc", root+".removed"); n != 3 {
 		t.Fatalf("new account got %d, want 3", n)
 	}
 }

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -15,7 +17,7 @@ func TestSyncSessionsKeepsAccountLocalIdentity(t *testing.T) {
 	want := `{"sessionId":"local_target","cliSessionId":"shared","lastActivityAt":100,"isStarred":true,"isArchived":true,"spaceId":"own-project","futureSetting":42}`
 	write(t, target, want)
 	for range 2 {
-		n, err := syncSessions(root, "b", "ob")
+		n, err := syncSessions(root, "b", "ob", root+".removed")
 		if err != nil || n != 0 {
 			t.Fatalf("sync = %d, %v; want no imported aliases", n, err)
 		}
@@ -34,7 +36,7 @@ func TestSyncSessionsNewAccountGetsOneEntryPerConversation(t *testing.T) {
 	write(t, filepath.Join(root, "b", "ob", "local_new.json"), `{"sessionId":"local_new","cliSessionId":"shared","title":"Same title","lastActivityAt":300,"future":true}`)
 	write(t, filepath.Join(root, "a", "oa", "local_other.json"), `{"sessionId":"local_other","cliSessionId":"different","title":"Same title","lastActivityAt":200}`)
 	for i := range 2 {
-		n, err := syncSessions(root, "c", "oc")
+		n, err := syncSessions(root, "c", "oc", root+".removed")
 		if err != nil || (i == 0 && n != 2) || (i == 1 && n != 0) {
 			t.Fatalf("sync %d = %d, %v", i, n, err)
 		}
@@ -53,7 +55,7 @@ func TestSyncSessionsDoesNotRestoreDeletedAlias(t *testing.T) {
 	write(t, filepath.Join(root, "a", "oa", "local_first.json"), `{"cliSessionId":"shared","lastActivityAt":100}`)
 	write(t, filepath.Join(root, "b", "ob", "local_alias.json"), `{"cliSessionId":"shared","lastActivityAt":200}`)
 	write(t, filepath.Join(root, "a", "oa", "deleted_first"), "1")
-	if n, err := syncSessions(root, "c", "oc"); err != nil || n != 0 {
+	if n, err := syncSessions(root, "c", "oc", root+".removed"); err != nil || n != 0 {
 		t.Fatalf("deleted conversation restored through its alias: %d, %v", n, err)
 	}
 }
@@ -64,7 +66,7 @@ func TestSyncSessionsSkipsStrayFile(t *testing.T) {
 	source := filepath.Join(root, "a", "oa", "local_valid.json")
 	write(t, source, `{"cliSessionId":"valid","lastActivityAt":100}`)
 	for i := range 2 {
-		n, err := syncSessions(root, "b", "ob")
+		n, err := syncSessions(root, "b", "ob", root+".removed")
 		if err != nil || (i == 0 && n != 1) || (i == 1 && n != 0) {
 			t.Fatalf("sync %d with a stray file = %d, %v", i, n, err)
 		}
@@ -82,7 +84,7 @@ func TestSyncSessionsSkipsMalformedSourceIndex(t *testing.T) {
 			write(t, path, data)
 			write(t, filepath.Join(root, "a", "oa", "local_valid.json"), `{"cliSessionId":"valid","lastActivityAt":100}`)
 			for i := range 2 {
-				n, err := syncSessions(root, "b", "ob")
+				n, err := syncSessions(root, "b", "ob", root+".removed")
 				if err != nil || (i == 0 && n != 1) || (i == 1 && n != 0) {
 					t.Fatalf("sync %d with a malformed source = %d, %v", i, n, err)
 				}
@@ -106,7 +108,7 @@ func TestSyncSessionsPreservesMalformedTargetIndex(t *testing.T) {
 			target := filepath.Join(root, "b", "ob", "local_broken.json")
 			write(t, target, data)
 			for i := range 2 {
-				n, err := syncSessions(root, "b", "ob")
+				n, err := syncSessions(root, "b", "ob", root+".removed")
 				if err != nil || (i == 0 && n != 1) || (i == 1 && n != 0) {
 					t.Fatalf("sync %d with a malformed target = %d, %v", i, n, err)
 				}
@@ -127,7 +129,7 @@ func TestSyncSessionsFollowsClearedChat(t *testing.T) {
 	stale := filepath.Join(root, "b", "ob", "local_same.json")
 	write(t, stale, `{"cliSessionId":"before-clear","lastActivityAt":100}`)
 	for i := range 2 {
-		n, err := syncSessions(root, "b", "ob")
+		n, err := syncSessions(root, "b", "ob", root+".removed")
 		if err != nil || (i == 0 && n != 2) || (i == 1 && n != 0) {
 			t.Fatalf("sync %d after /clear = %d, %v", i, n, err)
 		}
@@ -136,7 +138,7 @@ func TestSyncSessionsFollowsClearedChat(t *testing.T) {
 		t.Fatal("the cleared chat did not reach the other account")
 	}
 	// The way back leaves the newer copy alone.
-	if n, err := syncSessions(root, "a", "oa"); err != nil || n != 0 {
+	if n, err := syncSessions(root, "a", "oa", root+".removed"); err != nil || n != 0 {
 		t.Fatalf("sync back = %d, %v; want nothing to write", n, err)
 	}
 }
@@ -147,7 +149,7 @@ func TestSyncSessionsKeepsNewerChatAfterClear(t *testing.T) {
 	target := filepath.Join(root, "b", "ob", "local_same.json")
 	want := `{"cliSessionId":"after-clear","lastActivityAt":200}`
 	write(t, target, want)
-	if n, err := syncSessions(root, "b", "ob"); err != nil || n != 0 {
+	if n, err := syncSessions(root, "b", "ob", root+".removed"); err != nil || n != 0 {
 		t.Fatalf("sync = %d, %v; want nothing to write", n, err)
 	}
 	if read(t, target) != want {
@@ -162,7 +164,7 @@ func TestSyncSessionsKeepsRemoteSessionsPerAccount(t *testing.T) {
 	own := filepath.Join(root, "b", "ob", "local_same.json")
 	write(t, own, `{"cliSessionId":"chat","title":"Old title","lastActivityAt":100,"bridgeSessionIds":["session_b"]}`)
 	for i := range 2 {
-		n, err := syncSessions(root, "b", "ob")
+		n, err := syncSessions(root, "b", "ob", root+".removed")
 		if err != nil || (i == 0 && n != 1) || (i == 1 && n != 0) {
 			t.Fatalf("sync %d = %d, %v", i, n, err)
 		}
@@ -180,7 +182,7 @@ func TestSyncSessionsKeepsRemoteSessionsPerAccount(t *testing.T) {
 		}
 	}
 
-	if _, err := syncSessions(root, "c", "oc"); err != nil {
+	if _, err := syncSessions(root, "c", "oc", root+".removed"); err != nil {
 		t.Fatal(err)
 	}
 	fresh := readJSON(t, filepath.Join(root, "c", "oc", "local_same.json"))
@@ -209,7 +211,7 @@ func TestSyncSessionsReportsWriteFailure(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, "b", "ob", "local_valid.json.switcher-tmp"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := syncSessions(root, "b", "ob"); err == nil || n != 0 {
+	if n, err := syncSessions(root, "b", "ob", root+".removed"); err == nil || n != 0 {
 		t.Fatalf("sync with a blocked destination = %d, %v; want a write error", n, err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "b", "ob", "local_valid.json")); !os.IsNotExist(err) {
@@ -224,7 +226,7 @@ func TestSessionIdentityWithoutCLI(t *testing.T) {
 		data, _ := json.Marshal(map[string]any{"sessionId": "local_" + id, "title": "Same title", "lastActivityAt": 1})
 		write(t, filepath.Join(root, "a", "oa", "local_"+id+".json"), string(data))
 	}
-	if n, err := syncSessions(root, "b", "ob"); err != nil || n != 2 {
+	if n, err := syncSessions(root, "b", "ob", root+".removed"); err != nil || n != 2 {
 		t.Fatalf("legacy entries without CLI IDs were merged: %d, %v", n, err)
 	}
 }
@@ -260,7 +262,7 @@ func TestSyncSessionsRealSample(t *testing.T) {
 	}
 	for round := range 2 {
 		for _, dir := range dirs {
-			n, err := syncSessions(root, filepath.Base(filepath.Dir(dir)), filepath.Base(dir))
+			n, err := syncSessions(root, filepath.Base(filepath.Dir(dir)), filepath.Base(dir), root+".removed")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -284,8 +286,18 @@ func TestSyncSessionsRealSample(t *testing.T) {
 			delete(before, path)
 		}
 	}
-	if len(before) != 0 {
-		t.Fatal("round trip removed a target account's entry")
+	// An entry goes only to follow a deletion in another account: its
+	// account then has the deletion marker, and the switcher keeps the entry.
+	for path := range before {
+		dir, name := filepath.Dir(path), filepath.Base(path)
+		id := strings.TrimSuffix(strings.TrimPrefix(name, "local_"), ".json")
+		kept := filepath.Join(root+".removed", filepath.Base(filepath.Dir(dir)), filepath.Base(dir), name)
+		if _, err := os.Stat(filepath.Join(dir, "deleted_"+id)); err != nil {
+			t.Fatalf("round trip removed %s without a deletion marker", path)
+		}
+		if _, err := os.Stat(kept); err != nil {
+			t.Fatalf("round trip removed %s and did not keep it: %v", path, err)
+		}
 	}
 }
 
@@ -344,5 +356,201 @@ func TestTakeCutChatsSameAccount(t *testing.T) {
 		if _, ok := o.get("interruptedByQuitAt"); !ok {
 			t.Fatal("restart in the same account removed the mark")
 		}
+	}
+}
+
+// archivedIndex reads the archived-sessions.idx of an account folder.
+func archivedIndex(t *testing.T, dir string) []string {
+	t.Helper()
+	var idx struct {
+		V        int      `json:"v"`
+		Archived []string `json:"archived"`
+	}
+	if err := json.Unmarshal([]byte(read(t, filepath.Join(dir, "archived-sessions.idx"))), &idx); err != nil || idx.V != 1 {
+		t.Fatalf("archived-sessions.idx of %s: %v, v%d", dir, err, idx.V)
+	}
+	return idx.Archived
+}
+
+// syncTwice syncs into an account twice: the first sync writes want entries,
+// the second has nothing left to do.
+func syncTwice(t *testing.T, root, account string, want int) {
+	t.Helper()
+	for i, w := range []int{want, 0} {
+		if n, err := syncSessions(root, account, "o"+account, root+".removed"); err != nil || n != w {
+			t.Fatalf("sync %d into %s = %d, %v; want %d", i, account, n, err, w)
+		}
+	}
+}
+
+// Archiving does not change a chat's last activity, so the newest copy of
+// the chat says nothing about it. Claude stamps every archive and unarchive
+// with archiveSetAtMs, and the latest stamp wins in every account (issue
+// #108). The rest of the entry stays the account's own.
+func TestSyncSessionsCarriesArchive(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "a", "oa", "local_one.json"), `{"cliSessionId":"one","title":"A","lastActivityAt":300,"isArchived":true,"archiveSetAtMs":500}`)
+	write(t, filepath.Join(root, "a", "oa", "local_two.json"), `{"cliSessionId":"two","title":"A","lastActivityAt":300,"isArchived":false,"archiveSetAtMs":600}`)
+	one, two := filepath.Join(root, "b", "ob", "local_one.json"), filepath.Join(root, "b", "ob", "local_two.json")
+	write(t, one, `{"cliSessionId":"one","title":"B","lastActivityAt":300,"isArchived":false}`)
+	write(t, two, `{"cliSessionId":"two","title":"B","lastActivityAt":300,"isArchived":true,"archiveSetAtMs":550}`)
+	write(t, filepath.Join(root, "b", "ob", "archived-sessions.idx"), `{"v":1,"archived":["local_other","local_two"]}`)
+	syncTwice(t, root, "b", 2)
+	for path, want := range map[string]map[string]any{
+		one: {"cliSessionId": "one", "title": "B", "lastActivityAt": float64(300), "isArchived": true, "archiveSetAtMs": float64(500)},
+		two: {"cliSessionId": "two", "title": "B", "lastActivityAt": float64(300), "isArchived": false, "archiveSetAtMs": float64(600)},
+	} {
+		if got := readJSON(t, path); !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s\n got %v\nwant %v", filepath.Base(path), got, want)
+		}
+	}
+	if got := archivedIndex(t, filepath.Join(root, "b", "ob")); !reflect.DeepEqual(got, []string{"local_one", "local_other"}) {
+		t.Fatalf("archived-sessions.idx = %v; want the archived chats", got)
+	}
+
+	// A new account gets the chat as it was archived last.
+	syncTwice(t, root, "c", 2)
+	for name, want := range map[string]bool{"local_one.json": true, "local_two.json": false} {
+		if got := readJSON(t, filepath.Join(root, "c", "oc", name))["isArchived"]; got != want {
+			t.Fatalf("new account: %s isArchived = %v; want %v", name, got, want)
+		}
+	}
+	// Claude writes the index itself where it uses one, the switcher only
+	// keeps an index that is there.
+	if _, err := os.Stat(filepath.Join(root, "c", "oc", "archived-sessions.idx")); !os.IsNotExist(err) {
+		t.Fatal("the switcher made an archived-sessions.idx")
+	}
+}
+
+// A chat archived in one account and later worked on in another, where it
+// was not archived, stays open: the work is newer than the archive. The way
+// back brings the newer work and keeps a later archive.
+func TestSyncSessionsArchiveAgainstActivity(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "a", "oa", "local_worked.json"), `{"cliSessionId":"worked","title":"A","lastActivityAt":300,"isArchived":true,"archiveSetAtMs":500}`)
+	write(t, filepath.Join(root, "b", "ob", "local_worked.json"), `{"cliSessionId":"worked","title":"B","lastActivityAt":700,"isArchived":false}`)
+	write(t, filepath.Join(root, "a", "oa", "local_later.json"), `{"cliSessionId":"later","title":"A","lastActivityAt":300,"isArchived":true,"archiveSetAtMs":800}`)
+	write(t, filepath.Join(root, "b", "ob", "local_later.json"), `{"cliSessionId":"later","title":"B","lastActivityAt":700,"isArchived":false}`)
+	syncTwice(t, root, "a", 2)
+	worked, later := readJSON(t, filepath.Join(root, "a", "oa", "local_worked.json")), readJSON(t, filepath.Join(root, "a", "oa", "local_later.json"))
+	if worked["title"] != "B" || worked["isArchived"] != false {
+		t.Fatalf("chat worked on after its archive: %v; want B's open copy", worked)
+	}
+	if later["title"] != "B" || later["isArchived"] != true || later["archiveSetAtMs"] != float64(800) {
+		t.Fatalf("chat archived after the work: %v; want B's copy, archived", later)
+	}
+	syncTwice(t, root, "b", 1)
+	if got := readJSON(t, filepath.Join(root, "b", "ob", "local_worked.json"))["isArchived"]; got != false {
+		t.Fatalf("the open copy was archived: %v", got)
+	}
+	if got := readJSON(t, filepath.Join(root, "b", "ob", "local_later.json"))["isArchived"]; got != true {
+		t.Fatalf("the later archive did not reach B: %v", got)
+	}
+}
+
+// An archive made before Claude stamped archives still wins over a copy of
+// the chat that was not worked on since.
+func TestSyncSessionsCarriesUnstampedArchive(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "a", "oa", "local_one.json"), `{"cliSessionId":"one","lastActivityAt":300,"isArchived":true}`)
+	own := filepath.Join(root, "b", "ob", "local_one.json")
+	write(t, own, `{"cliSessionId":"one","lastActivityAt":300,"isArchived":false}`)
+	syncTwice(t, root, "b", 1)
+	if got := readJSON(t, own)["isArchived"]; got != true {
+		t.Fatalf("isArchived = %v; want the archive", got)
+	}
+}
+
+// An archive copied in does not look like work in Claude: the entry keeps
+// the later of its own time and the time of the copy it took it from.
+func TestSyncSessionsArchiveKeepsFileTime(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "a", "oa", "local_one.json")
+	write(t, src, `{"cliSessionId":"one","lastActivityAt":300,"isArchived":true,"archiveSetAtMs":500}`)
+	own := filepath.Join(root, "b", "ob", "local_one.json")
+	write(t, own, `{"cliSessionId":"one","lastActivityAt":300,"isArchived":false}`)
+	at := time.Now().Add(-2 * time.Hour).Truncate(time.Second)
+	for path, when := range map[string]time.Time{src: at, own: at.Add(-time.Hour)} {
+		if err := os.Chtimes(path, when, when); err != nil {
+			t.Fatal(err)
+		}
+	}
+	syncTwice(t, root, "b", 1)
+	if info, err := os.Stat(own); err != nil || !info.ModTime().Equal(at) {
+		t.Fatalf("archived entry: %v, %v; want the time %v", info, err, at)
+	}
+}
+
+// A chat deleted in one account goes away in the others, unless it was
+// worked on there after the deletion. Its account gets Claude's deletion
+// marker, and the switcher keeps the entry it removes.
+func TestSyncSessionsFollowsDeletion(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "a", "oa", "deleted_gone"), "1000")
+	write(t, filepath.Join(root, "a", "oa", "deleted_kept"), "200")
+	write(t, filepath.Join(root, "a", "oa", "deleted_blank"), "")
+	target := filepath.Join(root, "b", "ob")
+	gone := `{"cliSessionId":"gone","lastActivityAt":300,"isArchived":true,"archiveSetAtMs":400}`
+	write(t, filepath.Join(target, "local_gone.json"), gone)
+	write(t, filepath.Join(target, "local_kept.json"), `{"cliSessionId":"kept","lastActivityAt":300}`)
+	write(t, filepath.Join(target, "local_blank.json"), `{"cliSessionId":"blank","lastActivityAt":300}`)
+	write(t, filepath.Join(target, "archived-sessions.idx"), `{"v":1,"archived":["local_gone"]}`)
+	syncTwice(t, root, "b", 0)
+	if _, err := os.Stat(filepath.Join(target, "local_gone.json")); !os.IsNotExist(err) {
+		t.Fatal("the chat deleted in another account is still there")
+	}
+	if got := read(t, filepath.Join(target, "deleted_gone")); got != "1000" {
+		t.Fatalf("deletion marker = %q; want the time of the deletion", got)
+	}
+	if got := read(t, filepath.Join(root+".removed", "b", "ob", "local_gone.json")); got != gone {
+		t.Fatalf("kept entry = %q; want the removed entry", got)
+	}
+	if got := archivedIndex(t, target); len(got) != 0 {
+		t.Fatalf("archived-sessions.idx = %v; want the removed chat out", got)
+	}
+	// Worked on after the deletion, or deleted at an unknown time: it stays.
+	for _, id := range []string{"kept", "blank"} {
+		if _, err := os.Stat(filepath.Join(target, "local_"+id+".json")); err != nil {
+			t.Fatalf("local_%s: %v", id, err)
+		}
+		if _, err := os.Stat(filepath.Join(target, "deleted_"+id)); !os.IsNotExist(err) {
+			t.Fatalf("deleted_%s written for a chat that stays", id)
+		}
+	}
+}
+
+// A deletion also reaches another local ID of the same conversation, as it
+// already keeps that alias from being copied back.
+func TestSyncSessionsFollowsDeletionOfAlias(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "a", "oa", "deleted_first"), "1000")
+	write(t, filepath.Join(root, "c", "oc", "local_first.json"), `{"cliSessionId":"shared","lastActivityAt":100}`)
+	alias := filepath.Join(root, "b", "ob", "local_alias.json")
+	write(t, alias, `{"cliSessionId":"shared","lastActivityAt":100}`)
+	for _, account := range []string{"b", "c"} {
+		syncTwice(t, root, account, 0)
+	}
+	for _, path := range []string{alias, filepath.Join(root, "c", "oc", "local_first.json")} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("%s is still there", path)
+		}
+	}
+	for _, path := range []string{filepath.Join(root, "b", "ob", "deleted_alias"), filepath.Join(root, "c", "oc", "deleted_first")} {
+		if got := read(t, path); got != "1000" {
+			t.Fatalf("%s = %q", path, got)
+		}
+	}
+}
+
+// An index the switcher cannot read is Claude's to repair: it stays as it is.
+func TestSyncSessionsLeavesUnreadableArchivedIndex(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "a", "oa", "local_one.json"), `{"cliSessionId":"one","lastActivityAt":300,"isArchived":true,"archiveSetAtMs":500}`)
+	write(t, filepath.Join(root, "b", "ob", "local_one.json"), `{"cliSessionId":"one","lastActivityAt":300,"isArchived":false}`)
+	idx := filepath.Join(root, "b", "ob", "archived-sessions.idx")
+	write(t, idx, `{"v":2}`)
+	syncTwice(t, root, "b", 1)
+	if got := read(t, idx); got != `{"v":2}` {
+		t.Fatalf("archived-sessions.idx = %q; want it left alone", got)
 	}
 }
