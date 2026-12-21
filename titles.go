@@ -130,6 +130,12 @@ func (s *switcher) keepRemoteTitles(ctx context.Context, force bool) {
 	if t.done == nil {
 		t.done, t.failed = map[string]string{}, map[string]time.Time{}
 	}
+	s.mu.Lock()
+	off := s.st.NoRemoteTitles
+	s.mu.Unlock()
+	if off {
+		return
+	}
 
 	active, err := s.app().activeAccount()
 	if err != nil || active == "" {
@@ -303,6 +309,19 @@ func setRemoteTitle(ctx context.Context, token, org, id, title string) error {
 		return statusErr(res, "PATCH "+p)
 	}
 	return last
+}
+
+// setRemoteTitles turns keepRemoteTitles on or off. Turned on, it looks
+// right away.
+func (s *switcher) setRemoteTitles(on bool) {
+	s.mu.Lock()
+	s.st.NoRemoteTitles = !on
+	s.saveState()
+	s.mu.Unlock()
+	if on {
+		s.titlesSoon()
+	}
+	s.onChange()
 }
 
 // titlesSoon has the next look at the remote titles come right away, as after

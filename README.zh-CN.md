@@ -239,6 +239,14 @@ Claude 重新启动后，会向每个勾选的聊天发送“The app was quit wh
 
 </details>
 
+## Remote Control 标题
+
+Remote Control 会话属于启动它的账号，因此切换后，Claude 会为每个开启了 Remote Control 的聊天启动一个新会话。Claude 不会给新会话设置标题：在 claude.ai 和手机上，它显示为`Chat on <电脑名>`，或以第一条消息命名，直到你在应用中重命名该聊天。
+
+切换器会替你完成这次重命名。启动时、每三分钟一次以及每次切换后，它会查看当前登录账号最近 14 天内有改动的聊天。如果某个聊天当前的 Remote Control 会话标题与聊天标题不同，它会通过 `api.anthropic.com`、使用该账号自己的登录，把聊天的标题设置到这个会话上。没有开启 Remote Control 的聊天不会产生任何请求；切换器运行期间，标题已经正确的会话不会再被查询。
+
+你在 claude.ai 或手机上改过的标题，可能会在切换器下次启动时被改回应用中聊天的标题。在菜单中取消勾选 **Remote Control 会话使用聊天的标题** 即可关闭此功能。
+
 ## 终端中的 Claude Code
 
 默认关闭。勾选“终端中的 Claude Code 也一起切换”后，每次切换（无论手动还是自动）都会把 `claude` 命令也切换到同一个账号，让桌面应用和终端始终使用同一个账号。目前仅支持 Windows 和 Linux：在 macOS 上，Claude Code 把登录信息保存在钥匙串中，切换器不会改动。
@@ -301,7 +309,7 @@ Claude 的数据目录因系统和安装方式而异：
 | 已保存的登录、状态、备份和日志 | 位于 `~/.claude-account-switcher`（Windows 为 `%USERPROFILE%\.claude-account-switcher`），可通过菜单中的“打开数据文件夹”进入。在 Windows 上，其中的 `webview` 是询问继续哪些聊天的窗口所用的 WebView2 配置 |
 | Token | 桌面应用的 Token 按 Claude 原有加密形式保存，从不写成明文，只发送到 `api.anthropic.com` |
 | Claude Code 的 Token（仅在开启终端选项时） | 按 Claude Code 在 Windows 和 Linux 上自己的方式保存：只有你的用户可读的明文 JSON，位于 `accounts/<id>/cli.json` 和 `cli-backups`。切换器从不发送、也从不刷新它们。关闭该选项即停止这一切；删除这些文件即可移除副本 |
-| 网络访问 | `api.anthropic.com` 用于账号信息和用量。`api.github.com` 每天一次用于查询最新版本号，可在 `state.json` 中用 `"noUpdateCheck": true` 关闭。只有点击更新时才会访问 `github.com` |
+| 网络访问 | `api.anthropic.com` 用于账号信息和用量，以及设置 Remote Control 会话的标题，见 [Remote Control 标题](#remote-control-标题)。`api.github.com` 每天一次用于查询最新版本号，可在 `state.json` 中用 `"noUpdateCheck": true` 关闭。只有点击更新时才会访问 `github.com` |
 | 移除账号 | 退出切换器，删除 `accounts/` 下对应的文件夹，以及 `state.json` 中的对应条目 |
 | 卸载 | 关闭“开机时启动”，退出程序，删除可执行文件和数据文件夹 |
 
