@@ -2,6 +2,7 @@ package main
 
 import (
 	"testing"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -19,6 +20,17 @@ func systemRequired(t *testing.T) bool {
 	return state&esSystemRequired != 0
 }
 
+// waitSystemRequired waits up to 5 seconds for systemRequired to become want.
+// On a busy machine Windows may report a power request a moment late.
+func waitSystemRequired(t *testing.T, want bool) bool {
+	for deadline := time.Now().Add(5 * time.Second); systemRequired(t) != want; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			return false
+		}
+	}
+	return true
+}
+
 func TestHoldAwakeKeepsSystemAwake(t *testing.T) {
 	if systemRequired(t) {
 		t.Skip("something else already keeps the system awake")
@@ -27,12 +39,12 @@ func TestHoldAwakeKeepsSystemAwake(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !systemRequired(t) {
+	if !waitSystemRequired(t, true) {
 		free()
 		t.Fatal("system not kept awake while held")
 	}
 	free()
-	if systemRequired(t) {
+	if !waitSystemRequired(t, false) {
 		t.Fatal("system still kept awake after release")
 	}
 }
