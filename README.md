@@ -31,6 +31,8 @@ and the only server they ever go to is `api.anthropic.com`.
 
 <img src="assets/demo.gif" width="720" alt="Demo: the 5-hour limit hits, another account is picked from the tray, Claude restarts on it and the same chat keeps going">
 
+⭐ If the switcher saves you time, a star helps other Claude users find it.
+
 Unofficial. Not affiliated with or endorsed by Anthropic.
 
 </div>
@@ -86,7 +88,7 @@ Download the file for your platform and run it. No installer, no runtime, one fi
 | Platform | Download | Status |
 | --- | --- | --- |
 | 🪟 Windows 10/11 | [`claude-account-switcher-windows-amd64.exe`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-windows-amd64.exe), or winget / Scoop below | Stable |
-| 🍎 macOS, universal | [`claude-account-switcher-macos`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-macos) | Builds in CI, not yet tested on a real Mac |
+| 🍎 macOS, universal | [`claude-account-switcher-macos`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-macos) | Works on Apple silicon, Intel not tested yet |
 | 🐧 Linux x64 | [`claude-account-switcher-linux-amd64`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-linux-amd64) | Beta |
 | 🐧 Linux arm64 | [`claude-account-switcher-linux-arm64`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-linux-arm64) | Beta |
 
@@ -116,7 +118,7 @@ The download is not executable yet and Gatekeeper blocks it. Run this once in th
 chmod +x claude-account-switcher-macos && xattr -d com.apple.quarantine claude-account-switcher-macos
 ```
 
-The first start asks once whether it may read "Claude Safe Storage" from your keychain; that is the key Claude uses to encrypt its sign-in. Nobody has tested the macOS build on a real Mac yet, so a [test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml) is very welcome.
+The first start asks once whether it may read "Claude Safe Storage" from your keychain; that is the key Claude uses to encrypt its sign-in. Users run it on Apple silicon Macs, see the reports for [macOS 14.5](https://github.com/SnlperStripes/claude-account-switcher/issues/97) and [macOS 27.2](https://github.com/SnlperStripes/claude-account-switcher/issues/110). There is no report from an Intel Mac yet, so a [test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml) is very welcome.
 
 ### Linux (beta)
 
@@ -232,7 +234,7 @@ Right before Claude quits, the switcher reads the end of every Claude Code conve
 
 For each chat you keep checked, the switcher writes the mark Claude itself leaves when it quits during a reply (`interruptedByQuitAt`) into that chat's entry of the account you switch to, and removes the mark from the other accounts' copies, so the chat is not continued twice. Claude continues marked chats for 24 hours after the restart; a chat it cannot reach in that time simply stays where it stopped.
 
-On Windows the window is drawn with WebView2, which comes with Windows 11 and current Windows 10. Without it, a plain Windows dialog asks the same question. On macOS it uses WebKit; like the rest of the macOS build, this has not been tested on a real Mac yet. On Linux it is a `zenity` or `kdialog` dialog.
+On Windows the window is drawn with WebView2, which comes with Windows 11 and current Windows 10. Without it, a plain Windows dialog asks the same question. On macOS it uses WebKit. On Linux it is a `zenity` or `kdialog` dialog.
 
 </details>
 
@@ -415,7 +417,7 @@ Start the switcher. Its tray icon is a ring that fills with your 5-hour usage, o
 <details>
 <summary><b>Can I see my Claude usage in the macOS menu bar?</b></summary>
 
-The macOS build puts the same ring in the menu bar, but nobody has tested it on a real Mac yet. A [test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml) helps.
+Yes. The macOS build puts the same ring in the menu bar, and the menu shows the 5-hour and weekly limits with reset times.
 
 </details>
 
@@ -445,7 +447,7 @@ Yes. It finds the Store app's real data folder and works with the direct downloa
 <details>
 <summary><b>Does it work on macOS?</b></summary>
 
-It builds for macOS (universal) in CI, but nobody has tested it on a real Mac yet. A [test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml) helps.
+Yes. Users run it on Apple silicon Macs, see the reports for [macOS 14.5](https://github.com/SnlperStripes/claude-account-switcher/issues/97) and [macOS 27.2](https://github.com/SnlperStripes/claude-account-switcher/issues/110). The download is universal, but there is no report from an Intel Mac yet. A [test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml) helps.
 
 </details>
 
@@ -536,10 +538,9 @@ Do not paste tokens, cookies or `config.json`.
 ## Contributing
 
 - 🐛 Bug reports, ideas and pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
-- 🍎 Got a Mac? A [macOS test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml) helps a lot, even if everything just worked.
+- 🍎 Got a Mac, above all one with Intel? A [macOS test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml) helps a lot, even if everything just worked.
 - 🐧 Running Linux? A [Linux test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=linux_report.yml) helps the same way.
 - 🔒 Found a security problem? Please report it privately, see [SECURITY.md](SECURITY.md).
-- ⭐ If the switcher saves you time, a star helps other Claude users find it.
 
 ## License
 

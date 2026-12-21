@@ -28,6 +28,8 @@
 
 <img src="assets/demo.gif" width="720" alt="演示：5 小时额度用完，从托盘选择另一个账号，Claude 以该账号重启，同一个聊天继续进行">
 
+⭐ 如果这个工具帮你节省了时间，点一个 Star 能帮助更多 Claude 用户找到它。
+
 本项目为非官方工具，与 Anthropic 无隶属关系，也未获得其认可。
 
 </div>
@@ -83,7 +85,7 @@ Claude 只在你主动去看时才显示用量。想知道 5 小时或每周额�
 | 平台 | 下载 | 状态 |
 | --- | --- | --- |
 | 🪟 Windows 10/11 | [`claude-account-switcher-windows-amd64.exe`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-windows-amd64.exe)，或使用下方的 winget / Scoop | 稳定版 |
-| 🍎 macOS（通用版） | [`claude-account-switcher-macos`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-macos) | 已通过 CI 构建，尚未在真实 Mac 上测试 |
+| 🍎 macOS（通用版） | [`claude-account-switcher-macos`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-macos) | 可在 Apple 芯片上使用，Intel 尚未测试 |
 | 🐧 Linux x64 | [`claude-account-switcher-linux-amd64`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-linux-amd64) | 测试版 |
 | 🐧 Linux arm64 | [`claude-account-switcher-linux-arm64`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-linux-arm64) | 测试版 |
 
@@ -115,7 +117,7 @@ scoop install https://raw.githubusercontent.com/SnlperStripes/claude-account-swi
 chmod +x claude-account-switcher-macos && xattr -d com.apple.quarantine claude-account-switcher-macos
 ```
 
-首次运行会询问一次是否允许读取钥匙串中的“Claude Safe Storage”，这是 Claude 加密登录凭证所用的密钥。macOS 版尚未在真实 Mac 上测试，欢迎提交 [macOS 测试报告](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml)。
+首次运行会询问一次是否允许读取钥匙串中的“Claude Safe Storage”，这是 Claude 加密登录凭证所用的密钥。已有用户在 Apple 芯片的 Mac 上使用，参见 [macOS 14.5](https://github.com/SnlperStripes/claude-account-switcher/issues/97) 和 [macOS 27.2](https://github.com/SnlperStripes/claude-account-switcher/issues/110) 的测试报告。目前还没有 Intel Mac 的反馈，欢迎提交 [macOS 测试报告](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml)。
 
 ### Linux（测试版）
 
@@ -235,7 +237,7 @@ Claude 重新启动后，会向每个勾选的聊天发送“The app was quit wh
 
 对每个保持勾选的聊天，切换器会在目标账号的聊天条目中写入 Claude 自己在回复中途退出时留下的标记（`interruptedByQuitAt`），并从其他账号的副本中移除该标记，避免同一个聊天被继续两次。Claude 会在重启后 24 小时内继续带有标记的聊天；在此期间无法继续的聊天会停在原处。
 
-在 Windows 上，这个窗口使用 WebView2 绘制，Windows 11 和较新的 Windows 10 已自带。没有 WebView2 时，会改用普通的 Windows 对话框询问同样的问题。在 macOS 上使用 WebKit；与 macOS 版的其他部分一样，尚未在真实 Mac 上测试。在 Linux 上则是 `zenity` 或 `kdialog` 对话框。
+在 Windows 上，这个窗口使用 WebView2 绘制，Windows 11 和较新的 Windows 10 已自带。没有 WebView2 时，会改用普通的 Windows 对话框询问同样的问题。在 macOS 上使用 WebKit。在 Linux 上则是 `zenity` 或 `kdialog` 对话框。
 
 </details>
 
@@ -411,7 +413,7 @@ CGO_ENABLED=0 go build -ldflags "-s -w" -o claude-account-switcher .       # Lin
 <details>
 <summary><b>能在 macOS 菜单栏中查看 Claude 用量吗？</b></summary>
 
-macOS 版本会把同样的圆环放在菜单栏中，但尚未在真实 Mac 上测试。欢迎提交 [macOS 测试报告](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml)。
+可以。macOS 版会把同样的圆环放在菜单栏中，菜单显示 5 小时和每周额度以及重置时间。
 
 </details>
 
@@ -441,7 +443,7 @@ macOS 版本会把同样的圆环放在菜单栏中，但尚未在真实 Mac 上
 <details>
 <summary><b>支持 macOS 吗？</b></summary>
 
-macOS 通用版本已通过 CI 构建，但尚未在真实 Mac 上测试。欢迎提交 [macOS 测试报告](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml)。
+支持。已有用户在 Apple 芯片的 Mac 上使用，参见 [macOS 14.5](https://github.com/SnlperStripes/claude-account-switcher/issues/97) 和 [macOS 27.2](https://github.com/SnlperStripes/claude-account-switcher/issues/110) 的测试报告。下载的是通用版本，但目前还没有 Intel Mac 的反馈。欢迎提交 [macOS 测试报告](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml)。
 
 </details>
 
@@ -532,10 +534,9 @@ macOS 通用版本已通过 CI 构建，但尚未在真实 Mac 上测试。欢�
 ## 参与贡献
 
 - 🐛 欢迎提交问题反馈、建议和 Pull Request，详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
-- 🍎 如果你有 Mac，欢迎提交 [macOS 测试报告](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml)，运行正常的反馈也很有帮助。
+- 🍎 如果你有 Mac（尤其是 Intel 机型），欢迎提交 [macOS 测试报告](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml)，运行正常的反馈也很有帮助。
 - 🐧 如果你使用 Linux，欢迎提交 [Linux 测试报告](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=linux_report.yml)，同样有帮助。
 - 🔒 发现安全问题时，请按 [SECURITY.md](SECURITY.md) 的说明私下报告。
-- ⭐ 如果这个工具帮你节省了时间，点一个 Star 能帮助更多 Claude 用户找到它。
 
 中文界面和文档由 [@50kg](https://github.com/50kg) 首先翻译。
 
