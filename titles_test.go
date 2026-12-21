@@ -210,3 +210,27 @@ func TestRemoteTitleLogsWhy401(t *testing.T) {
 		t.Fatalf("err = %v; want signed out with the server's reason", err)
 	}
 }
+
+// Turned off, nothing is read or renamed; turned back on, the next look
+// comes right away and names the session.
+func TestKeepRemoteTitlesOff(t *testing.T) {
+	api := &fakeSessions{titles: map[string]string{"session_a": "Chat on pc"}}
+	s, dir := titlesSetup(t, api)
+	writeChat(t, dir, "1", `{"title":"Mine","bridgeSessionIds":["session_a"]}`)
+	s.setRemoteTitles(false)
+	if !s.st.NoRemoteTitles || s.snapshot().RemoteTitles {
+		t.Fatal("turning the remote titles off was not kept")
+	}
+	s.keepRemoteTitles(context.Background(), true)
+	if api.gets != 0 || len(api.patches) != 0 {
+		t.Fatalf("while off: gets %d, patches %v; want none", api.gets, api.patches)
+	}
+	s.setRemoteTitles(true)
+	if !s.snapshot().RemoteTitles {
+		t.Fatal("the menu does not show the remote titles on again")
+	}
+	s.keepRemoteTitles(context.Background(), false)
+	if got := api.titles["session_a"]; got != "Mine" {
+		t.Fatalf("after turning it on the title is %q, want Mine", got)
+	}
+}

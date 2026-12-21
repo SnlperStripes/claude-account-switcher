@@ -65,6 +65,9 @@ type State struct {
 	CLIFollow bool `json:"cliFollow,omitempty"`
 	// NoNotifications turns the desktop notifications off.
 	NoNotifications bool `json:"noNotifications,omitempty"`
+	// NoRemoteTitles stops giving the remote sessions the titles of their
+	// chats, see keepRemoteTitles.
+	NoRemoteTitles bool `json:"noRemoteTitles,omitempty"`
 }
 
 // switchCause says why a switch happened.
@@ -911,6 +914,8 @@ type snapshot struct {
 	CLIFollow bool
 	CLINote   string
 	Notify    bool
+	// RemoteTitles is on while the remote sessions get their chats' titles.
+	RemoteTitles bool
 }
 
 func (s *switcher) snapshot() snapshot {
@@ -918,7 +923,7 @@ func (s *switcher) snapshot() snapshot {
 	defer s.mu.Unlock()
 	snap := snapshot{Active: s.active, AutoSwitch: s.st.AutoSwitch, SpendWeekly: s.st.SpendWeekly, ModelLimit: s.st.ModelLimit, Threshold: s.st.Threshold,
 		Status: s.status, Note: s.autoNote(time.Now()), Busy: s.busy.Load(), CLIFollow: s.st.CLIFollow, CLINote: s.cli.note,
-		Notify: !s.st.NoNotifications}
+		Notify: !s.st.NoNotifications, RemoteTitles: !s.st.NoRemoteTitles}
 	if !s.st.NoUpdateCheck && newerVersion(s.st.LatestVersion, version) {
 		snap.Update = s.st.LatestVersion
 	}

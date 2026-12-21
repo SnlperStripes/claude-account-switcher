@@ -236,6 +236,14 @@ On Windows the window is drawn with WebView2, which comes with Windows 11 and cu
 
 </details>
 
+## Remote Control titles
+
+A Remote Control session belongs to the account that started it, so after a switch Claude starts a new one for each chat that has Remote Control on. Claude gives a new session no title: on claude.ai and the phone it shows up as `Chat on <computer>`, or named after its first message, until you rename the chat in the app.
+
+The switcher does that rename for you. At start, every three minutes and right after a switch, it looks at the signed-in account's chats changed in the last 14 days. Where a chat's current Remote Control session has another title than the chat, it sets the chat's title on that session through `api.anthropic.com`, with that account's own sign-in. Chats without Remote Control cause no requests, and a session that already has the right title is not asked about again while the switcher runs.
+
+A title you changed on claude.ai or the phone can be set back to the chat's title in the app the next time the switcher starts. Turn it off with **Name Remote Control sessions like their chats** in the menu.
+
 ## Claude Code in the terminal
 
 Off by default. Turn on **Switch Claude Code in the terminal too** and every switch, by hand or automatic, also moves the `claude` command to the same account, so the app and the terminal stay on one account. Windows and Linux only for now: on macOS Claude Code keeps its sign-in in the keychain, and the switcher does not touch it there.
@@ -300,7 +308,7 @@ Before each switch, `config.json`, its journal and the cookie store are backed u
 | Saved sign-ins, state, backups, log | `~/.claude-account-switcher` (`%USERPROFILE%\.claude-account-switcher` on Windows), **Open data folder** in the menu. On Windows, `webview` in there is the WebView2 profile of the window that asks which chats continue |
 | Tokens | The app's are stored exactly as Claude encrypted them, never written in plain text, never sent anywhere but `api.anthropic.com` |
 | Claude Code tokens, only with the terminal option | Kept the way Claude Code keeps them itself on Windows and Linux: plain JSON readable only by your user, in `accounts/<id>/cli.json` and `cli-backups`. Never sent anywhere and never refreshed by the switcher. Turning the option off stops all of it; delete those files to remove the copies |
-| Network | `api.anthropic.com` for profiles and usage. `api.github.com` once a day for the latest version number, off with `"noUpdateCheck": true` in `state.json`. `github.com` only when you click to update |
+| Network | `api.anthropic.com` for profiles and usage, and for the titles of Remote Control sessions, see [Remote Control titles](#remote-control-titles). `api.github.com` once a day for the latest version number, off with `"noUpdateCheck": true` in `state.json`. `github.com` only when you click to update |
 | Remove an account | Quit the switcher, delete its folder under `accounts/` and its entry in `state.json` |
 | Uninstall | Turn off **Start at login**, quit, delete the binary and the data folder |
 

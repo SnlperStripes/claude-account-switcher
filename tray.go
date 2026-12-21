@@ -26,6 +26,7 @@ type tray struct {
 	model      *systray.MenuItem
 	cli        *systray.MenuItem
 	notify     *systray.MenuItem
+	titles     *systray.MenuItem
 	thresholds []*systray.MenuItem
 	custom     *systray.MenuItem
 	add        *systray.MenuItem
@@ -68,6 +69,9 @@ func (t *tray) onReady() {
 	if !cliSupported {
 		t.cli.Hide()
 	}
+	t.titles = systray.AddMenuItemCheckbox(tr("Name Remote Control sessions like their chats", "Remote Control 会话使用聊天的标题"),
+		tr("After a switch, a chat's new Remote Control session shows the chat's title on claude.ai and the phone, not \"Chat on <computer>\"",
+			"切换后，聊天新的 Remote Control 会话在 claude.ai 和手机上显示聊天的标题，而不是“Chat on <电脑名>”"), false)
 	t.add = systray.AddMenuItem(tr("Add account…", "添加账号…"),
 		tr("Restart Claude on its sign-in screen, your current account is kept", "重启 Claude 并打开登录页面，当前账号会保留"))
 	t.importNow = systray.AddMenuItem(tr("Import chats from all accounts", "导入所有账号的聊天"),
@@ -123,6 +127,8 @@ func (t *tray) onReady() {
 				t.s.setCLIFollow(!t.cli.Checked())
 			case <-t.notify.ClickedCh:
 				t.s.setNotifications(!t.notify.Checked())
+			case <-t.titles.ClickedCh:
+				t.s.setRemoteTitles(!t.titles.Checked())
 			case <-t.add.ClickedCh:
 				go t.s.run(tr("Add account", "添加账号"), t.s.addAccount)
 			case <-t.importNow.ClickedCh:
@@ -246,6 +252,7 @@ func (t *tray) render() {
 	setChecked(t.model, snap.ModelLimit)
 	setChecked(t.cli, snap.CLIFollow)
 	setChecked(t.notify, snap.Notify)
+	setChecked(t.titles, snap.RemoteTitles)
 	for i, item := range t.thresholds {
 		setChecked(item, thresholds[i] == snap.Threshold)
 	}
