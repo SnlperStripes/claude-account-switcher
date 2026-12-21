@@ -777,3 +777,45 @@ func TestSyncSessionsLeavesUnreadableArchivedIndex(t *testing.T) {
 		t.Fatalf("archived-sessions.idx = %q; want it left alone", got)
 	}
 }
+
+// A switcher that stopped between writing an entry's temporary file and
+// renaming it leaves that file behind, under a name no later write reuses.
+// The next sync into that folder removes such files and nothing else: not
+// the entries, not a file of another name, not a folder with such a name.
+func TestSyncSessionsRemovesLeftoverTemps(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "b", "ob")
+	write(t, filepath.Join(target, "local_kept.json"), `{"cliSessionId":"kept","lastActivityAt":100}`)
+	for _, name := range []string{"local_kept.json.123456.switcher-tmp", "local_gone.json.987.switcher-tmp"} {
+		write(t, filepath.Join(target, name), `{"cliSessionId":"half"}`)
+	}
+	others := []string{"local_kept.json.switcher-tmp", "notes.123.switcher-tmp"}
+	for _, name := range others {
+		write(t, filepath.Join(target, name), "not ours")
+	}
+	if err := os.MkdirAll(filepath.Join(target, "local_dir.json.1.switcher-tmp"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Another account's folder is left to the sync into that account.
+	elsewhere := filepath.Join(root, "a", "oa", "local_x.json.5.switcher-tmp")
+	write(t, elsewhere, "half")
+
+	if _, err := syncSessions(root, "b", "ob", root+".removed"); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range entries {
+		got = append(got, e.Name())
+	}
+	want := []string{"local_dir.json.1.switcher-tmp", "local_kept.json", "local_kept.json.switcher-tmp", "notes.123.switcher-tmp"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("after the sync the folder holds %v; want %v", got, want)
+	}
+	if _, err := os.Stat(elsewhere); err != nil {
+		t.Fatalf("a temporary file in another account's folder was touched: %v", err)
+	}
+}

@@ -34,6 +34,7 @@ import (
 // entries it wrote.
 func syncSessions(root, account, org, removed string) (int, error) {
 	target := filepath.Join(root, account, org)
+	removeLeftoverTemps(target)
 	dirs, err := filepath.Glob(filepath.Join(root, "*", "*"))
 	if err != nil {
 		return 0, err
@@ -440,6 +441,33 @@ func readWithTime(path string) ([]byte, time.Time, error) {
 	return data, info.ModTime(), nil
 }
 
+// entryTempSuffix ends the name of the temporary file writeEntry writes
+// next to an entry, local_<id>.json.<random>.switcher-tmp.
+const entryTempSuffix = ".switcher-tmp"
+
+// removeLeftoverTemps removes the temporary files writeEntry left in dir when
+// the switcher stopped between writing one and renaming it into place. Each
+// has a name of its own, so a new write does not replace an old one. Only
+// the switcher writes such names, and only during a sync, which runs one at
+// a time, so none of them is still in use.
+func removeLeftoverTemps(dir string) {
+	paths, _ := filepath.Glob(filepath.Join(dir, "local_*.json.*"+entryTempSuffix))
+	n := 0
+	for _, p := range paths {
+		if info, err := os.Lstat(p); err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		if err := os.Remove(p); err != nil {
+			log.Printf("remove leftover %s: %v", p, err)
+			continue
+		}
+		n++
+	}
+	if n > 0 {
+		log.Printf("removed %d leftover temporary chat entries in %s", n, dir)
+	}
+}
+
 // writeEntry writes data, made from a file last written at, to dst and
 // gives dst that time too, as copyFile does: a copy, or a copy that keeps
 // some of dst's own, is no sign that anyone is at work in Claude, see
@@ -447,7 +475,7 @@ func readWithTime(path string) ([]byte, time.Time, error) {
 // gives it the time before it takes dst's place, so dst never shows a
 // write that did not happen. On an error it removes that file and no other.
 func writeEntry(dst string, data []byte, at time.Time) (err error) {
-	f, err := os.CreateTemp(filepath.Dir(dst), filepath.Base(dst)+".*.switcher-tmp")
+	f, err := os.CreateTemp(filepath.Dir(dst), filepath.Base(dst)+".*"+entryTempSuffix)
 	if err != nil {
 		return err
 	}
