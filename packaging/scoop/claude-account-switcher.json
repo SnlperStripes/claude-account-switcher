@@ -1,12 +1,12 @@
 {
-    "version": "0.7.2",
+    "version": "0.7.3",
     "description": "Switch the Claude desktop app between accounts in one click. Unofficial, not affiliated with Anthropic.",
     "homepage": "https://github.com/SnlperStripes/claude-account-switcher",
     "license": "Apache-2.0",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/SnlperStripes/claude-account-switcher/releases/download/v0.7.2/claude-account-switcher-windows-amd64.exe",
-            "hash": "26d0dadc5d8189db8be99680380b759a773e765a6282496669205bfb3c6009c0"
+            "url": "https://github.com/SnlperStripes/claude-account-switcher/releases/download/v0.7.3/claude-account-switcher-windows-amd64.exe",
+            "hash": "2cc1c4c9fc15203d2a92408e9b67f05584f9d58d4f8067a1b3bdff1aeca02b96"
         }
     },
     "bin": [
