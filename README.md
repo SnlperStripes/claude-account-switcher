@@ -234,6 +234,8 @@ Right before Claude quits, the switcher reads the end of every Claude Code conve
 
 For each chat you keep checked, the switcher writes the mark Claude itself leaves when it quits during a reply (`interruptedByQuitAt`) into that chat's entry of the account you switch to, and removes the mark from the other accounts' copies, so the chat is not continued twice. Claude continues marked chats for 24 hours after the restart; a chat it cannot reach in that time simply stays where it stopped.
 
+To have a chat continue after every switch, also when it had already stopped, for example at a usage limit, quit the switcher and add its title to `state.json` in its data folder: `"alwaysContinue": ["My coordinator"]`. It is not listed in the window.
+
 On Windows the window is drawn with WebView2, which comes with Windows 11 and current Windows 10. Without it, a plain Windows dialog asks the same question. On macOS it uses WebKit. On Linux it is a `zenity` or `kdialog` dialog.
 
 </details>
