@@ -819,3 +819,28 @@ func TestSyncSessionsRemovesLeftoverTemps(t *testing.T) {
 		t.Fatalf("a temporary file in another account's folder was touched: %v", err)
 	}
 }
+
+func TestMarkAlwaysMarksFinishedChatInTargetOnly(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "a", "oa", "local_one.json")
+	write(t, src, `{"cliSessionId":"c","title":"Coordinator","interruptedByQuitAt":5}`)
+	dst := filepath.Join(root, "b", "ob", "local_one.json")
+	write(t, dst, `{"cliSessionId":"c","title":"Coordinator","interruptedByQuitFor":"old"}`)
+	write(t, filepath.Join(root, "b", "ob", "local_two.json"), `{"cliSessionId":"d","title":"Other"}`)
+	write(t, filepath.Join(root, "b", "ob", "local_three.json"), `{"cliSessionId":"e","title":"Coordinator","isArchived":true}`)
+	got := markAlways(root, "b", "ob", time.UnixMilli(1000), []string{"coordinator"})
+	if len(got) != 1 || !got[dst] {
+		t.Fatalf("marked = %v, want only %s", got, dst)
+	}
+	o, _ := readObject(dst)
+	if v, _ := o.get("interruptedByQuitAt"); string(v) != "1000" {
+		t.Fatalf("mark = %s", v)
+	}
+	if _, ok := o.get("interruptedByQuitFor"); ok {
+		t.Fatal("stale field kept")
+	}
+	o, _ = readObject(src)
+	if _, ok := o.get("interruptedByQuitAt"); ok {
+		t.Fatal("source kept its mark")
+	}
+}

@@ -756,6 +756,59 @@ func clearCutMark(path string) error {
 	return o.write(path)
 }
 
+// markAlways leaves the quit mark on the entry in the account's folder of
+// each chat titled like one of titles, unless it is archived, and removes it
+// from the other accounts' copies. It returns the entries it marked.
+func markAlways(root, account, org string, at time.Time, titles []string) map[string]bool {
+	marked := map[string]bool{}
+	if len(titles) == 0 {
+		return marked
+	}
+	target := filepath.Join(root, account, org)
+	paths, _ := filepath.Glob(filepath.Join(root, "*", "*", "local_*.json"))
+	chats := map[string]bool{}
+	for _, p := range paths {
+		if !samePath(filepath.Dir(p), target) {
+			continue
+		}
+		o, err := readObject(p)
+		if err != nil {
+			continue
+		}
+		cli, title := stringField(o, "cliSessionId"), stringField(o, "title")
+		archived, _ := o.get("isArchived")
+		if cli == "" || string(archived) == "true" ||
+			!slices.ContainsFunc(titles, func(t string) bool { return strings.EqualFold(t, title) }) {
+			continue
+		}
+		// What an earlier quit left beside its mark could hold this one back.
+		for _, k := range []string{"interruptedByQuitFor", "interruptedAgentsOnly", "interruptedUnseenResume"} {
+			o.del(k)
+		}
+		ms, _ := json.Marshal(at.UnixMilli())
+		o.set("interruptedByQuitAt", ms)
+		o.set("interruptedAwaitingPerson", json.RawMessage("false"))
+		if err := o.write(p); err != nil {
+			log.Printf("mark %s to continue: %v", p, err)
+			continue
+		}
+		marked[p], chats[cli] = true, true
+	}
+	for _, p := range paths {
+		if samePath(filepath.Dir(p), target) {
+			continue
+		}
+		if o, err := readObject(p); err == nil && chats[stringField(o, "cliSessionId")] {
+			if _, ok := o.get("interruptedByQuitAt"); ok {
+				if err := clearCutMark(p); err != nil {
+					log.Printf("clear quit mark of %s: %v", p, err)
+				}
+			}
+		}
+	}
+	return marked
+}
+
 func stringField(o *object, key string) string {
 	var s string
 	if raw, ok := o.get(key); ok {
