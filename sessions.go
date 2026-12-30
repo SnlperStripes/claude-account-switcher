@@ -345,8 +345,41 @@ func updateArchivedIndex(target string, archived map[string]bool) {
 // account that started them. Another account cannot reattach to them, so its
 // app starts a new remote session, and an auto named chat then takes that
 // session's made up name, like desktop-<pc>-fluttering-lovelace (issue #81).
-// These keys stay with each account's own copy of the chat.
-var accountKeys = []string{"bridgeSessionIds", "cloudSessionId", "remoteControlKeptServerCopyId"}
+// The keys that point at those sessions belong to the account as well:
+//   - remoteControlKeptServerCopyId, remoteControlCopyKeptToPark and
+//     pinCopyId each name one of the entry's own remote sessions, and the app
+//     drops them when they are not among the entry's bridgeSessionIds.
+//     pinCopyId is the remote copy that holds the chat's star.
+//   - remoteControlLiveAtUpdateQuit and remoteControlAwaitsSignIn bring
+//     Remote Control back after a restart or a sign-in. Each holds the
+//     account it was set in, and the app passes over another account's.
+//
+// A value copied from another account is of no use here, and it replaces
+// this account's own. These keys stay with each account's own copy of the
+// chat. cloudMoveLeftFiles is not among them: it says a move left files in
+// the chat's folder on this computer, which keeps the app from discarding
+// them, so it comes with the newest copy.
+var accountKeys = []string{"bridgeSessionIds", "cloudSessionId", "remoteControlKeptServerCopyId", "remoteControlCopyKeptToPark", "pinCopyId", "remoteControlLiveAtUpdateQuit", "remoteControlAwaitsSignIn"}
+
+// remoteControlSpawn marks a chat started from the phone or claude.ai. Its
+// ccrSessionId is the Remote Control session the chat was started from,
+// under the account that started it, and detachedAt says when the chat let
+// go of that session. The app reads them without looking at
+// bridgeSessionIds and attaches to ccrSessionId, so they stay with each
+// account's own copy of the chat too. Without them the app treats the chat
+// as detached. The rest of remoteControlSpawn comes with the newest copy:
+// folder and pickedFolder keep the deny rules and sandbox needs of the
+// folder Remote Control served the chat from.
+const spawnKey = "remoteControlSpawn"
+
+var spawnAccountKeys = []string{"ccrSessionId", "detachedAt"}
+
+// The app learns these about a chat started from the phone only in the
+// account where it is attached, and only ever moves them from unset to
+// false or true, and from false to true. A newer copy from an account where
+// the chat is detached can hold older values, so the further of the two
+// copies' values is kept.
+var spawnLearnedKeys = []string{"projectThreadChild", "rcChild", "createdByProgram"}
 
 // Each account also has its own star and connectors for a chat. The app
 // shows the star from a list of starred chats it keeps per account, and from
@@ -361,23 +394,24 @@ var accountKeys = []string{"bridgeSessionIds", "cloudSessionId", "remoteControlK
 var accountLocalKeys = []string{"isStarred", "remoteMcpServersConfig", "enabledMcpTools", "connectorWireNames"}
 
 // importEntry copies another account's chat entry to dst and keeps the
-// accountKeys and accountLocalKeys of the entry already at dst, or leaves
-// them out for a new one. A quit mark, cutMarkKeys, never comes from src:
-// only takeCutChats moves one, to the account switched to as it quits.
-// Copied along, a mark Claude has not acted on yet would continue the chat
-// in a third account too. dst keeps its own mark only while it is newer
-// than the chat's last activity in src and src goes on in the same
-// conversation: a chat that went on after that quit, or was cleared since,
-// is no longer where the mark left it. A mark dst keeps comes exactly as it
-// is, a key it lacks included: Claude takes a mark without
-// interruptedAwaitingPerson for one that waits for the person, but a null
-// there for one that does not. Without such a mark, the null Claude saves
-// in interruptedAwaitingPerson of every entry is no mark and stays as it is
-// in src. When that leaves the entry as it is
-// in src, it writes the bytes of src it read. Either way dst gets src's
-// time, see writeEntry. It writes nothing when src cannot be read: copying
-// src again by its path could bring bytes nobody looked at, and a src gone
-// by then would remove dst's entry, see copyFile.
+// accountKeys and accountLocalKeys of the entry already at dst, and the
+// spawnAccountKeys in its remoteControlSpawn, or leaves them out for a new
+// one, see keepOwnSpawn for the rest of remoteControlSpawn. A quit mark,
+// cutMarkKeys, never comes from src: only takeCutChats moves one, to the
+// account switched to as it quits. Copied along, a mark Claude has not acted
+// on yet would continue the chat in a third account too. dst keeps its own
+// mark only while it is newer than the chat's last activity in src and src
+// goes on in the same conversation: a chat that went on after that quit, or
+// was cleared since, is no longer where the mark left it. A mark dst keeps
+// comes exactly as it is, a key it lacks included: Claude takes a mark
+// without interruptedAwaitingPerson for one that waits for the person, but a
+// null there for one that does not. Without such a mark, the null Claude
+// saves in interruptedAwaitingPerson of every entry is no mark and stays as
+// it is in src. When all that leaves the entry as it is in src, it writes the
+// bytes of src it read. Either way dst gets src's time, see writeEntry. It
+// writes nothing when src cannot be read: copying src again by its path could
+// bring bytes nobody looked at, and a src gone by then would remove dst's
+// entry, see copyFile.
 func importEntry(src, dst string, hasDst bool) error {
 	data, at, err := readWithTime(src)
 	if err != nil {
@@ -393,16 +427,11 @@ func importEntry(src, dst string, hasDst bool) error {
 			return err
 		}
 	}
-	changed := false
-	for _, k := range slices.Concat(accountKeys, accountLocalKeys) {
-		v, inSrc := o.get(k)
-		w, inOwn := own.get(k)
-		changed = changed || inSrc != inOwn || inOwn && !sameJSON(v, w)
-		if inOwn {
-			o.set(k, w)
-		} else {
-			o.del(k)
-		}
+	rewritten := hasDst && (cliSession(o) != cliSession(own) || newRewindEdge(o, own))
+	changed := keepOwn(o, own, slices.Concat(accountKeys, accountLocalKeys))
+	spawnChanged, err := keepOwnSpawn(o, own, rewritten)
+	if err != nil {
+		return err
 	}
 	ownMark := cutMarkTime(own) > timeField(o, "lastActivityAt") && stringField(own, "cliSessionId") == stringField(o, "cliSessionId")
 	for _, k := range cutMarkKeys {
@@ -418,12 +447,158 @@ func importEntry(src, dst string, hasDst bool) error {
 		}
 	}
 	entryRead(src)
-	if changed {
+	if changed || spawnChanged {
 		if data, err = o.encode("\t"); err != nil {
 			return err
 		}
 	}
 	return writeEntry(dst, data, at)
+}
+
+// keepOwn gives o the keys of own, removes those own does not have, and
+// reports whether that changed o.
+func keepOwn(o, own *object, keys []string) bool {
+	changed := false
+	for _, k := range keys {
+		changed = changed || !sameKey(o, own, k)
+		if w, ok := own.get(k); ok {
+			o.set(k, w)
+		} else {
+			o.del(k)
+		}
+	}
+	return changed
+}
+
+// sameKey reports whether a and b both lack key k, or hold the same value
+// for it.
+func sameKey(a, b *object, k string) bool {
+	v, inA := a.get(k)
+	w, inB := b.get(k)
+	return inA == inB && (!inA || sameJSON(v, w))
+}
+
+// cliSession is the CLI session o names, or "" when it names none: a
+// missing cliSessionId, null and "" are the same absent ID.
+func cliSession(o *object) string {
+	var id string
+	v, _ := o.get("cliSessionId")
+	_ = json.Unmarshal(v, &id)
+	return id
+}
+
+// newRewindEdge reports whether o's rewindEdges has an edge, by its id,
+// that own's does not. The app adds one with a new id for every rewind,
+// also for one that keeps the chat's CLI session: that rewind copies the
+// old transcript to a new ID and rewinds the running process.
+func newRewindEdge(o, own *object) bool {
+	ids := func(x *object) map[string]bool {
+		var edges []any
+		v, _ := x.get("rewindEdges")
+		_ = json.Unmarshal(v, &edges)
+		ids := map[string]bool{}
+		for _, e := range edges {
+			if m, ok := e.(map[string]any); ok {
+				if id, ok := m["id"].(string); ok {
+					ids[id] = true
+				}
+			}
+		}
+		return ids
+	}
+	have := ids(own)
+	for id := range ids(o) {
+		if !have[id] {
+			return true
+		}
+	}
+	return false
+}
+
+// keepOwnSpawn gives the remoteControlSpawn of o, another account's entry,
+// the spawnAccountKeys of own's and the further value of each of the
+// spawnLearnedKeys, and reports whether that changed o. The app never
+// removes remoteControlSpawn, so when o has none, or one that is not an
+// object, o takes own's as it is, or none.
+//
+// rewritten says that o brings another conversation than own: another CLI
+// session, as after a /clear, or a rewind own does not have. The app
+// refuses /clear and rewinds while a chat is attached, so its conversation
+// stays the one the phone session shows, but it allows them in a detached
+// copy in another account. So a spawn that is still attached is detached
+// then: it gets detachedAt, the time in milliseconds, as the app does for a
+// chat whose Remote Control session does not match.
+func keepOwnSpawn(o, own *object, rewritten bool) (bool, error) {
+	var changed bool
+	spawn, ok := objectAt(o, spawnKey)
+	if ok {
+		mine, _ := objectAt(own, spawnKey)
+		changed = keepOwn(spawn, mine, spawnAccountKeys)
+		for _, k := range spawnLearnedKeys {
+			if learned(mine, k) > learned(spawn, k) {
+				w, _ := mine.get(k)
+				spawn.set(k, w)
+				changed = true
+			}
+		}
+	} else {
+		changed = keepOwn(o, own, []string{spawnKey})
+		if spawn, ok = objectAt(o, spawnKey); !ok {
+			return changed, nil
+		}
+	}
+	if rewritten && attached(spawn) {
+		spawn.set("detachedAt", json.RawMessage(strconv.FormatInt(time.Now().UnixMilli(), 10)))
+		changed = true
+	}
+	if !changed {
+		return false, nil
+	}
+	data, err := spawn.encode("")
+	if err != nil {
+		return false, err
+	}
+	o.set(spawnKey, data)
+	return true, nil
+}
+
+// objectAt reads the value of key k in o as an object. It reports false,
+// with an empty object, when o has no k or k does not hold an object.
+func objectAt(o *object, k string) (*object, bool) {
+	if v, ok := o.get(k); ok {
+		if m, err := parseObject(k, v); err == nil {
+			return m, true
+		}
+	}
+	return &object{vals: map[string]json.RawMessage{}}, false
+}
+
+// learned ranks the value of one of the spawnLearnedKeys in spawn by how
+// far the app has moved it: unset 0, false 1, true 2.
+func learned(spawn *object, k string) int {
+	v, _ := spawn.get(k)
+	x, _ := decodeJSON(v)
+	b, ok := x.(bool)
+	switch {
+	case !ok:
+		return 0
+	case b:
+		return 2
+	}
+	return 1
+}
+
+// attached reports whether the app attaches the chat of spawn to its
+// Remote Control session: spawn names a session, and has no detachedAt
+// time.
+func attached(spawn *object) bool {
+	v, _ := spawn.get("ccrSessionId")
+	x, _ := decodeJSON(v)
+	id, _ := x.(string)
+	w, _ := spawn.get("detachedAt")
+	at, _ := decodeJSON(w)
+	_, detached := at.(json.Number)
+	return id != "" && !detached
 }
 
 // sameJSON reports whether a and b hold the same JSON value, whatever their
