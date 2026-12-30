@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -159,6 +160,11 @@ func desktopRunning() bool {
 	pids, _ := desktopProcesses()
 	return len(pids) > 0
 }
+
+// closedCheck finds Claude's files free: only macOS looks for programs that
+// still have them open. Here a switch checks that Claude is not running
+// right before it changes them, as before.
+func closedCheck(context.Context, desktop) error { return nil }
 
 // quitDesktop asks the app to quit, then ends it if it is still running.
 func quitDesktop() error {

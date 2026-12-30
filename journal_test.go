@@ -10,7 +10,7 @@ import (
 )
 
 // stillClosed is a Claude that stays closed.
-func stillClosed() bool { return true }
+func stillClosed() error { return nil }
 
 // journal builds a journal the way Claude writes one.
 func journal(data string, over ...string) string {
@@ -289,7 +289,12 @@ func TestSettleJournalStopsWhenClaudeIsBack(t *testing.T) {
 			write(t, d.configPath(), old)
 			write(t, d.journalPath(), c.journal)
 			n := 0
-			applied, err := settleJournal(d, func() bool { n++; return c.meanwhile(d, n) })
+			applied, err := settleJournal(d, func() error {
+				if n++; c.meanwhile(d, n) {
+					return nil
+				}
+				return errSettingsChanged
+			})
 			if !errors.Is(err, errSettingsChanged) || applied != c.applied {
 				t.Fatalf("applied = %v, err = %v; want the switch called off", applied, err)
 			}

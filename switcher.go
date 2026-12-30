@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -548,6 +549,109 @@ func notStarted(err, start error) error {
 	return fmt.Errorf(tr("%w. %w", "%w。%w"), err, startFailed{start})
 }
 
+// filesWait is how long a switch waits for Claude's files to be free: for
+// Claude's helpers to let go of them after it quit, or for a program that
+// opens a file for a moment, such as a virus scanner.
+var filesWait = 10 * time.Second
+
+// waitClosed waits up to filesWait until appClosed finds Claude closed and
+// its files free, and returns what appClosed found last. Claude found
+// running again ends the wait at once: it would not quit by itself. The one
+// time limit covers every look and every pause between them, so a slow look
+// cannot make the wait longer. A pause leaves the next look as much time as
+// the last one took, and with less than that left the wait ends. A look the
+// time limit still cut off gives way to the answer before it, which can name
+// the program that kept the files open.
+func waitClosed(d desktop) error {
+	ctx, cancel := context.WithTimeout(context.Background(), filesWait)
+	defer cancel()
+	deadline, _ := ctx.Deadline()
+	var known error // the last answer that was not cut off
+	for try := 0; ; try++ {
+		began := time.Now()
+		err := appClosed(ctx, d)
+		took, left := time.Since(began), time.Until(deadline)
+		if err == nil || errors.Is(err, errSettingsChanged) {
+			return err
+		}
+		if !timedOut(err) {
+			known = err
+		} else if known != nil {
+			err = known
+		}
+		if left <= took {
+			return err
+		}
+		if try == 0 {
+			log.Printf("waiting for Claude's files to be free: %v", err)
+		}
+		pause(min(300*time.Millisecond, left-took))
+	}
+}
+
+// beforeWrite is the look right before a switch first writes to Claude's
+// files: Claude must still be closed, and on macOS no program may have the
+// files open. On Windows and Linux it is the check that Claude does not run,
+// as before.
+func beforeWrite(d desktop) error {
+	if err := waitClosed(d); err != nil {
+		return err
+	}
+	if appRunning() {
+		return errSettingsChanged
+	}
+	return nil
+}
+
+// stoppedForClaude reports whether err called a switch off because Claude,
+// or another program, may be at Claude's files, or because a check could not
+// tell. Putting the backup back would then write under them.
+func stoppedForClaude(err error) bool {
+	var inUse filesInUse
+	return errors.Is(err, errSettingsChanged) || errors.Is(err, errCheckFailed) || errors.As(err, &inUse)
+}
+
+// filesInUse names the programs that still had Claude's files open when a
+// switch, Add account or a chat import was about to read or write them. It
+// is translated when it is shown, after the name of what was called off.
+type filesInUse struct{ users []string }
+
+func (e filesInUse) Error() string {
+	return fmt.Sprintf(tr("%s still had Claude's files open. Claude's sign-in and chat list were not changed. Try again in a moment. If this keeps happening, quit that program first",
+		"%s 仍然打开着 Claude 的文件。Claude 的登录信息和聊天列表都没有更改。请稍后再试。如果反复出现，请先退出该程序"), strings.Join(e.users, ", "))
+}
+
+// errCheckFailed and errCheckTimedOut are translated when they are shown,
+// since the language is picked after start. A check that timed out is a
+// failed check too, see Is.
+var (
+	errCheckFailed   error = checkFailed{}
+	errCheckTimedOut error = checkFailed{timedOut: true}
+)
+
+type checkFailed struct{ timedOut bool }
+
+func (e checkFailed) Error() string {
+	if e.timedOut {
+		return fmt.Sprintf(tr("The switcher could not check within %d seconds that Claude is closed and that no program has its files open, as can happen when a network drive does not answer. Claude's sign-in and chat list were not changed. Try again",
+			"切换器未能在 %d 秒内确认 Claude 已关闭、且没有程序打开着它的文件（网络驱动器没有响应时可能会这样）。Claude 的登录信息和聊天列表都没有更改。请重试"), int(filesWait.Seconds()))
+	}
+	return tr("The switcher could not check that Claude is closed and that no program has its files open. Claude's sign-in and chat list were not changed. Try again",
+		"切换器无法确认 Claude 已关闭、且没有程序打开着它的文件。Claude 的登录信息和聊天列表都没有更改。请重试")
+}
+
+func (checkFailed) Is(target error) bool {
+	_, ok := target.(checkFailed)
+	return ok
+}
+
+// timedOut reports whether err is a check that ran out of time. errors.Is
+// cannot tell, since every failed check is errCheckFailed.
+func timedOut(err error) bool {
+	c, ok := err.(checkFailed)
+	return ok && c.timedOut
+}
+
 // restart closes the app, runs change on its files and starts it again. If
 // change fails, the app files are put back as they were. Claude not starting
 // again is an error too, startFailed when the change itself went through.
@@ -591,11 +695,20 @@ func (s *switcher) restart(change func(active string) error) (result error) {
 		}
 		freeLater(awakeAfterStart, free)
 	}()
+	// Claude's helpers, or another program, can still have Claude's files
+	// open for a moment after it quit. The switch neither backs them up nor
+	// changes them before they are free. If they do not become free, it
+	// changes nothing, and Claude starts again.
+	if err := waitClosed(s.app()); err != nil {
+		return err
+	}
 	bk, err := backup(s.app(), s.backupsDir())
 	if err != nil {
 		return fmt.Errorf(tr("backup: %w", "备份：%w"), err)
 	}
-	applied, err := settleJournal(s.app(), func() bool { return !appRunning() })
+	// Settling the journal is the first write to Claude's files when there
+	// is one; it looks again right before each of its writes.
+	applied, err := settleJournal(s.app(), func() error { return beforeWrite(s.app()) })
 	if applied {
 		log.Print("applied the settings Claude saved last before it quit")
 	}
@@ -605,13 +718,13 @@ func (s *switcher) restart(change func(active string) error) (result error) {
 	}
 	// The change writes Claude's live files, so Claude must still be closed,
 	// also when there was no journal to look at.
-	if err == nil && appRunning() {
-		err = errSettingsChanged
+	if err == nil {
+		err = beforeWrite(s.app())
 	}
 	// Putting the backup back after a journal called the switch off before it
-	// applied anything, or after Claude was found running again, could only
-	// write over what that Claude saved meanwhile.
-	putBack := err == nil || (applied && !errors.Is(err, errSettingsChanged))
+	// applied anything, or after Claude, or a program, was found at Claude's
+	// files, could only write over what they saved meanwhile.
+	putBack := err == nil || (applied && !stoppedForClaude(err))
 	if err == nil {
 		err = change(active)
 	}
@@ -625,6 +738,11 @@ func (s *switcher) restart(change func(active string) error) (result error) {
 			return fmt.Errorf(tr("%w. Putting Claude's files back failed too (%v), so Claude was not started again. Its files from before the switch are in %s",
 				"%w。放回 Claude 的文件也失败了（%v），因此没有重新启动 Claude。切换前的文件保存在 %s"), err, rerr, bk)
 		}
+	}
+	if stoppedForClaude(err) {
+		// Claude, or a program, may be at Claude's files: the chat list is
+		// left to them too, and Claude starts again as it is.
+		return err
 	}
 	s.askResume(quitAt, running)
 	return err
