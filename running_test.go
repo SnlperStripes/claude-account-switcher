@@ -77,6 +77,7 @@ func TestRunningChatsCountsBackgroundAgents(t *testing.T) {
 	}
 }
 
+// A running chat Claude did not mark gets a mark that waits for the person.
 func TestTakeCutChatsMarksRunningChat(t *testing.T) {
 	root := t.TempDir()
 	dst := filepath.Join(root, "b", "ob", "local_one.json")
@@ -94,7 +95,7 @@ func TestTakeCutChatsMarksRunningChat(t *testing.T) {
 	if v, _ := o.get("interruptedByQuitAt"); string(v) != "1234" {
 		t.Fatalf("mark = %s, want the quit time", v)
 	}
-	if v, _ := o.get("interruptedAwaitingPerson"); string(v) != "false" {
-		t.Fatalf("awaiting = %s, want false", v)
+	if v, _ := o.get("interruptedAwaitingPerson"); string(v) != "true" {
+		t.Fatalf("awaiting = %s, want true", v)
 	}
 }

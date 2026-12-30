@@ -362,11 +362,22 @@ var accountLocalKeys = []string{"isStarred", "remoteMcpServersConfig", "enabledM
 
 // importEntry copies another account's chat entry to dst and keeps the
 // accountKeys and accountLocalKeys of the entry already at dst, or leaves
-// them out for a new one. When that leaves the entry as it is in src, it
-// writes the bytes of src it read. Either way dst gets src's time, see
-// writeEntry. It writes nothing when src cannot be read: copying src again
-// by its path could bring bytes nobody looked at, and a src gone by then
-// would remove dst's entry, see copyFile.
+// them out for a new one. A quit mark, cutMarkKeys, never comes from src:
+// only takeCutChats moves one, to the account switched to as it quits.
+// Copied along, a mark Claude has not acted on yet would continue the chat
+// in a third account too. dst keeps its own mark only while it is newer
+// than the chat's last activity in src and src goes on in the same
+// conversation: a chat that went on after that quit, or was cleared since,
+// is no longer where the mark left it. A mark dst keeps comes exactly as it
+// is, a key it lacks included: Claude takes a mark without
+// interruptedAwaitingPerson for one that waits for the person, but a null
+// there for one that does not. Without such a mark, the null Claude saves
+// in interruptedAwaitingPerson of every entry is no mark and stays as it is
+// in src. When that leaves the entry as it is
+// in src, it writes the bytes of src it read. Either way dst gets src's
+// time, see writeEntry. It writes nothing when src cannot be read: copying
+// src again by its path could bring bytes nobody looked at, and a src gone
+// by then would remove dst's entry, see copyFile.
 func importEntry(src, dst string, hasDst bool) error {
 	data, at, err := readWithTime(src)
 	if err != nil {
@@ -391,6 +402,19 @@ func importEntry(src, dst string, hasDst bool) error {
 			o.set(k, w)
 		} else {
 			o.del(k)
+		}
+	}
+	ownMark := cutMarkTime(own) > timeField(o, "lastActivityAt") && stringField(own, "cliSessionId") == stringField(o, "cliSessionId")
+	for _, k := range cutMarkKeys {
+		v, inSrc := o.get(k)
+		w, inOwn := own.get(k)
+		switch {
+		case ownMark && inOwn:
+			changed = changed || !inSrc || !sameJSON(v, w)
+			o.set(k, w)
+		case inSrc && (ownMark || !isNull(v)):
+			o.del(k)
+			changed = true
 		}
 	}
 	entryRead(src)
@@ -590,30 +614,66 @@ func samePath(a, b string) bool {
 }
 
 // When the app quits it marks the chats it stopped mid-turn, and on its next
-// start it sends them a message to go on. These are the keys of that mark.
-var cutMarkKeys = []string{"interruptedByQuitAt", "interruptedUnseenResume", "interruptedAwaitingPerson"}
+// start it sends them a message to go on. quitMarkKeys are the keys of that
+// mark as Claude (checked in 20.3155.2) saves it, which it clears together
+// when it is done with a mark or does not continue the chat. Some decide
+// whether Claude continues the chat on its own at all: with
+// interruptedAwaitingPerson or interruptedUnseenResume set it waits until
+// someone opens the chat, and interruptedAtPermissionsCard makes it wait at
+// a permissions card. So a mark is always written whole, see setCutMark: a
+// key left over from an older mark would change what Claude does with the
+// new one.
+var quitMarkKeys = []string{
+	"turnOpenAt", "turnOpenFor", "interruptedByAppCrash", "interruptedByQuitAt",
+	"interruptedUnseenResume", "interruptedAwaitingPerson", "interruptedByQuitFor",
+	"interruptedAgentsOnly", "interruptedAtPermissionsCard", "interruptedInMadeFolder",
+}
+
+// cutMarkKeys are quitMarkKeys and two more keys Claude saves about the turn
+// the quit cut off, which move with the mark: quitCutOthersTurn says the
+// person did not start that turn, so the message that continues it is not
+// shown as theirs, and stoppedTasks names the background tasks that message
+// tells Claude not to start again. Claude clears them later than the mark,
+// so a chat that is not continued keeps them.
+var cutMarkKeys = append(slices.Clone(quitMarkKeys), "quitCutOthersTurn", "stoppedTasks")
 
 // cutChat is a chat whose turn the app stopped when it quit.
 type cutChat struct {
 	path, title, folder string
 }
 
+// markLasts is how long Claude acts on a quit mark: it leaves an older one
+// alone. An earlier mark is only moved with markMargin of that left, time
+// for the restart and the window that asks about it.
+const (
+	markLasts  = 24 * time.Hour
+	markMargin = 10 * time.Minute
+)
+
 // takeCutChats marks the chats stopped mid-turn by the quit at since on
 // their entry in the account's folder, where the app looks for the mark on
 // its next start. Those are the chats the app marked itself and the running
 // ones from runningChats: the app only marks when it quits through its own
-// cleanup, which a quit from outside does not always reach. Marks left on
-// other accounts' copies would continue the chat a second time after a later
-// switch, so they are removed. Chats the account cannot see keep their mark.
+// cleanup, which a quit from outside does not always reach. A running chat
+// without a mark from this quit takes the mark of an earlier one that Claude
+// has not acted on yet, such as one that waits for the person: one written
+// after the chat's last activity on every copy, with markMargin of its day
+// left. Otherwise it gets fallbackMark. Of several marks the newest counts.
+// Marks left on other accounts' copies would continue the chat a second time
+// after a later switch, so every other copy loses Claude's mark, and if one
+// cannot, the target is put back. Chats the account cannot see keep their
+// mark.
 func takeCutChats(root, account, org string, since time.Time, running map[string]bool) []cutChat {
 	target := filepath.Join(root, account, org)
 	paths, _ := filepath.Glob(filepath.Join(root, "*", "*", "local_*.json"))
 	type entry struct {
 		path string
 		obj  *object
+		at   int64 // when its mark was written, 0 without one
 	}
 	marked := map[string][]entry{}
 	inTarget := map[string]entry{}
+	copies := map[string][]entry{}
 	for _, p := range paths {
 		o, err := readObject(p)
 		if err != nil {
@@ -623,18 +683,30 @@ func takeCutChats(root, account, org string, since time.Time, running map[string
 		if cli == "" {
 			continue
 		}
+		e := entry{p, o, cutMarkTime(o)}
+		copies[cli] = append(copies[cli], e)
 		if samePath(filepath.Dir(p), target) {
-			inTarget[cli] = entry{p, o}
+			inTarget[cli] = e
 		}
-		var at int64
-		if raw, ok := o.get("interruptedByQuitAt"); ok && json.Unmarshal(raw, &at) == nil && at >= since.UnixMilli() {
-			marked[cli] = append(marked[cli], entry{p, o})
+		if e.at >= since.UnixMilli() {
+			marked[cli] = append(marked[cli], e)
 		}
 	}
 	for cli := range running {
-		if _, ok := marked[cli]; !ok {
-			marked[cli] = nil
+		if _, ok := marked[cli]; ok {
+			continue
 		}
+		var active int64
+		for _, e := range copies[cli] {
+			active = max(active, timeField(e.obj, "lastActivityAt"))
+		}
+		var earlier []entry
+		for _, e := range copies[cli] {
+			if e.at > active && e.at > since.Add(markMargin-markLasts).UnixMilli() {
+				earlier = append(earlier, e)
+			}
+		}
+		marked[cli] = earlier
 	}
 	var cut []cutChat
 	for cli, sources := range marked {
@@ -642,29 +714,59 @@ func takeCutChats(root, account, org string, since time.Time, running map[string
 		if !ok {
 			continue
 		}
+		sort.SliceStable(sources, func(i, j int) bool { return sources[i].at > sources[j].at })
+		// What leaves the other copies: every one loses what Claude removes
+		// from a mark it does not act on, so that no mark or open turn of
+		// the chat is left to continue it a second time. The copy the mark
+		// moves from loses all of it, and last: if another cannot be
+		// cleared, the mark is still there when the target is put back.
+		var others []func() error
+		var moved string
 		switch {
 		case len(sources) == 0:
-			at, _ := json.Marshal(since.UnixMilli())
-			dst.obj.set("interruptedByQuitAt", at)
-			dst.obj.set("interruptedAwaitingPerson", json.RawMessage("false"))
+			var objs []*object
+			for _, e := range copies[cli] {
+				objs = append(objs, e.obj)
+			}
+			setCutMark(dst.obj, fallbackMark(since, objs))
 		case !samePath(sources[0].path, dst.path):
-			for _, k := range cutMarkKeys {
-				if v, ok := sources[0].obj.get(k); ok {
-					dst.obj.set(k, v)
-				}
+			setCutMark(dst.obj, sources[0].obj)
+			moved = sources[0].path
+		}
+		for _, e := range copies[cli] {
+			if p := e.path; !samePath(p, dst.path) && (moved == "" || !samePath(p, moved)) && holdsAny(e.obj, quitMarkKeys) {
+				others = append(others, func() error { return wrap(p, declineCutMark(p)) })
 			}
 		}
-		if len(sources) == 0 || !samePath(sources[0].path, dst.path) {
+		if moved != "" {
+			others = append(others, func() error { return wrap(moved, clearCutMark(moved)) })
+		}
+		wrote := len(sources) == 0 || !samePath(sources[0].path, dst.path)
+		var before []byte
+		if wrote {
+			var err error
+			if before, err = os.ReadFile(dst.path); err != nil {
+				log.Printf("quit mark of %s left where it is: %v", dst.path, err)
+				continue
+			}
 			if err := dst.obj.write(dst.path); err != nil {
 				log.Printf("move quit mark to %s: %v", dst.path, err)
 				continue
 			}
 		}
-		for _, src := range sources {
-			if !samePath(src.path, dst.path) {
-				if err := clearCutMark(src.path); err != nil {
-					log.Printf("clear quit mark of %s: %v", src.path, err)
+		// With the target's own mark there is nothing to put back: every copy
+		// that can be cleared is.
+		if err := runAll(others, !wrote); err != nil {
+			if !wrote {
+				log.Printf("clear quit marks: %v", err)
+			} else {
+				// Two copies with a mark would continue the chat twice, so
+				// the target is put back and the chat is not offered.
+				log.Printf("quit mark of %s not written: clear %v", dst.path, err)
+				if err := writeFileAtomic(dst.path, before); err != nil {
+					log.Printf("put back %s: %v", dst.path, err)
 				}
+				continue
 			}
 		}
 		folder := stringField(dst.obj, "originCwd")
@@ -682,6 +784,40 @@ func takeCutChats(root, account, org string, since time.Time, running map[string
 	}
 	sort.Slice(cut, func(i, j int) bool { return cut[i].title < cut[j].title })
 	return cut
+}
+
+// cutMarkTime is when the entry's quit mark was written, in Unix
+// milliseconds, 0 without one.
+func cutMarkTime(o *object) int64 { return timeField(o, "interruptedByQuitAt") }
+
+// timeField is the time in milliseconds o holds in key, 0 without one.
+func timeField(o *object, key string) int64 {
+	v, _ := o.get(key)
+	at, _ := millis(v)
+	return at
+}
+
+// runAll runs each of steps in turn and stops at the first that fails, or
+// with keepGoing runs every one and returns the errors of all that failed.
+func runAll(steps []func() error, keepGoing bool) error {
+	var errs []error
+	for _, step := range steps {
+		if err := step(); err != nil {
+			if !keepGoing {
+				return err
+			}
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// wrap names path in err, if there is one.
+func wrap(path string, err error) error {
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
 }
 
 // A transcript written to within this long can belong to a running chat. A
@@ -744,17 +880,71 @@ func turnOpen(tail []byte) bool {
 	return false
 }
 
-// clearCutMark removes a chat's quit mark, so the app leaves the chat alone.
-func clearCutMark(path string) error {
+// clearCutMark removes a chat's whole quit mark from a copy it moved away
+// from, so the app leaves the chat alone there.
+func clearCutMark(path string) error { return removeKeys(path, cutMarkKeys) }
+
+// declineCutMark removes what Claude removes when it does not continue a
+// chat, as for Don't continue: the mark itself, quitMarkKeys. The notes on
+// the cut turn stay until the chat's next turn, as Claude leaves them.
+func declineCutMark(path string) error { return removeKeys(path, quitMarkKeys) }
+
+func removeKeys(path string, keys []string) error {
 	o, err := readObject(path)
 	if err != nil {
 		return err
 	}
-	for _, k := range cutMarkKeys {
+	for _, k := range keys {
 		o.del(k)
 	}
 	return o.write(path)
 }
+
+// setCutMark gives the chat entry o the quit mark of mark in place of the
+// one it has, so no key of an older mark stays next to the new one.
+func setCutMark(o, mark *object) {
+	for _, k := range cutMarkKeys {
+		if v, ok := mark.get(k); ok {
+			o.set(k, v)
+		} else {
+			o.del(k)
+		}
+	}
+}
+
+// fallbackMark is the mark for a chat seen at work that Claude did not mark
+// as it quit at since, such as after a forced quit: the time, and
+// interruptedAwaitingPerson set, so that Claude continues the chat once
+// someone opens it, not on its own. From outside the switcher cannot tell
+// whether the chat was waiting for an answer, a plan to approve or a
+// permission, and going on with "continue" there would answer for the
+// person. Claude sets interruptedAwaitingPerson with every mark it writes,
+// and takes a mark without it for one from an older version that waits for
+// the person too. A copy that waits at a permissions card keeps doing so.
+func fallbackMark(since time.Time, copies []*object) *object {
+	m := &object{vals: map[string]json.RawMessage{}}
+	at, _ := json.Marshal(since.UnixMilli())
+	m.set("interruptedByQuitAt", at)
+	m.set("interruptedAwaitingPerson", json.RawMessage("true"))
+	for _, o := range copies {
+		if v, _ := o.get("interruptedAtPermissionsCard"); string(v) == "true" {
+			m.set("interruptedAtPermissionsCard", v)
+		}
+	}
+	return m
+}
+
+// holdsAny reports whether o has a value other than null in one of keys.
+// Claude saves interruptedAwaitingPerson as null in every entry.
+func holdsAny(o *object, keys []string) bool {
+	return slices.ContainsFunc(keys, func(k string) bool {
+		v, ok := o.get(k)
+		return ok && !isNull(v)
+	})
+}
+
+// isNull reports whether v is the JSON null.
+func isNull(v json.RawMessage) bool { return string(bytes.TrimSpace(v)) == "null" }
 
 func stringField(o *object, key string) string {
 	var s string

@@ -3,9 +3,11 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -817,5 +819,458 @@ func TestSyncSessionsRemovesLeftoverTemps(t *testing.T) {
 	}
 	if _, err := os.Stat(elsewhere); err != nil {
 		t.Fatalf("a temporary file in another account's folder was touched: %v", err)
+	}
+}
+
+// wholeCutMark holds every key of the mark Claude 20 saves on a chat it
+// stopped as it quit, quitMarkKeys and the notes on the cut turn. The values
+// are only there to see each key move or go.
+const wholeCutMark = `"turnOpenAt":1400,"turnOpenFor":"","interruptedByAppCrash":true,"interruptedByQuitAt":1500,` +
+	`"interruptedUnseenResume":true,"interruptedAwaitingPerson":true,"interruptedByQuitFor":"person",` +
+	`"interruptedAgentsOnly":true,"interruptedAtPermissionsCard":true,"interruptedInMadeFolder":true,` +
+	`"quitCutOthersTurn":true,"stoppedTasks":["b1"]`
+
+// entryKeys are the keys of a chat entry, in order.
+func entryKeys(t *testing.T, path string) []string {
+	t.Helper()
+	o, err := readObject(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return o.keys
+}
+
+// The fixture holds the whole mark, so the tests below see every key of it.
+func TestWholeCutMarkHasEveryKey(t *testing.T) {
+	o, err := parseObject("mark", []byte(`{`+wholeCutMark+`}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(o.keys, cutMarkKeys) {
+		t.Fatalf("fixture keys = %v, want %v", o.keys, cutMarkKeys)
+	}
+}
+
+// The whole mark moves to the account switched to, as Claude wrote it: the
+// keys that say what the quit stopped, the notes on the cut turn, and a
+// mark that leaves the chat for the person keeps doing so. None of it stays
+// on the other account's copy.
+func TestTakeCutChatsMovesWholeMark(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "a", "oa", "local_one.json")
+	write(t, src, `{"cliSessionId":"c1",`+wholeCutMark+`,"title":"One"}`)
+	dst := filepath.Join(root, "b", "ob", "local_one.json")
+	write(t, dst, `{"cliSessionId":"c1","title":"One"}`)
+	if cut := takeCutChats(root, "b", "ob", time.UnixMilli(1000), nil); len(cut) != 1 {
+		t.Fatalf("cut = %+v, want the chat", cut)
+	}
+	o, err := parseObject("want", []byte(`{"cliSessionId":"c1","title":"One",`+wholeCutMark+`}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := o.encode("\t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, dst); got != string(want) {
+		t.Errorf("moved mark = %s, want %s", got, want)
+	}
+	if got := entryKeys(t, src); !reflect.DeepEqual(got, []string{"cliSessionId", "title"}) {
+		t.Errorf("other account's copy kept %v, want no part of the mark", got)
+	}
+}
+
+// A moved mark replaces the whole older one on the entry it goes to. Each
+// key the older mark has would stop Claude from continuing the chat on its
+// own, or change how.
+func TestTakeCutChatsReplacesOlderMark(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "a", "oa", "local_one.json"), `{"cliSessionId":"c1","interruptedByQuitAt":1500,"interruptedAwaitingPerson":false}`)
+	dst := filepath.Join(root, "b", "ob", "local_one.json")
+	write(t, dst, `{"cliSessionId":"c1",`+strings.Replace(wholeCutMark, `"interruptedByQuitAt":1500`, `"interruptedByQuitAt":200`, 1)+`}`)
+	if cut := takeCutChats(root, "b", "ob", time.UnixMilli(1000), nil); len(cut) != 1 {
+		t.Fatalf("cut = %+v, want the chat", cut)
+	}
+	want := "{\n\t\"cliSessionId\": \"c1\",\n\t\"interruptedByQuitAt\": 1500,\n\t\"interruptedAwaitingPerson\": false\n}"
+	if got := read(t, dst); got != want {
+		t.Errorf("marked entry = %q, want %q", got, want)
+	}
+}
+
+// laterQuit is a quit a little over a day after the marks in the fixtures, so
+// that those are too old for Claude to act on and the ones just before it
+// are not.
+var laterQuit = time.UnixMilli(1500 + markLasts.Milliseconds() + 1)
+
+// A running chat Claude did not mark, with no mark of an earlier quit that
+// Claude still acts on, gets a mark that waits for the person, and keeps
+// waiting at a permissions card if a copy does. The rest of an older mark
+// goes, and the other accounts' copies lose the open turn and quit mark
+// they hold, so that account does not mark the chat again. Like Claude,
+// they keep the notes on the cut turn.
+func TestTakeCutChatsFallbackMark(t *testing.T) {
+	stale := `{"cliSessionId":"c1",` + wholeCutMark + `}`
+	// Claude saves interruptedAwaitingPerson as null in every entry: that is
+	// no mark, and such a copy is left as it is.
+	const bare, plain = `{"cliSessionId":"c1"}`, `{"cliSessionId":"c1","interruptedAwaitingPerson":null}`
+	const card = `,` + "\n\t" + `"interruptedAtPermissionsCard": true`
+	for name, c := range map[string]struct {
+		dst, other string
+		want       string
+		wantOther  []string
+	}{
+		"no mark":     {bare, plain, "", []string{"cliSessionId", "interruptedAwaitingPerson"}},
+		"target card": {stale, plain, card, []string{"cliSessionId", "interruptedAwaitingPerson"}},
+		"other card":  {bare, stale, card, []string{"cliSessionId", "quitCutOthersTurn", "stoppedTasks"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			dst := filepath.Join(root, "b", "ob", "local_one.json")
+			write(t, dst, c.dst)
+			other := filepath.Join(root, "a", "oa", "local_one.json")
+			write(t, other, c.other)
+			if cut := takeCutChats(root, "b", "ob", laterQuit, map[string]bool{"c1": true}); len(cut) != 1 {
+				t.Fatalf("cut = %+v, want the chat", cut)
+			}
+			want := fmt.Sprintf("{\n\t\"cliSessionId\": \"c1\",\n\t\"interruptedByQuitAt\": %d,\n\t\"interruptedAwaitingPerson\": true%s\n}", laterQuit.UnixMilli(), c.want)
+			if got := read(t, dst); got != want {
+				t.Errorf("marked entry = %s, want %s", got, want)
+			}
+			if got := entryKeys(t, other); !reflect.DeepEqual(got, c.wantOther) {
+				t.Errorf("other account's copy has %v, want %v", got, c.wantOther)
+			}
+		})
+	}
+}
+
+// A running chat with no mark from this quit, but one from an earlier quit
+// that Claude has not acted on yet, such as one waiting for the person,
+// keeps that mark whole, moved to the account switched to: written anew it
+// would lose what the mark says and start its day again. Of two such marks
+// the newer counts. The copy it moved from loses all of it, any other the
+// mark Claude would drop, which leaves the notes on the cut turn.
+func TestTakeCutChatsMovesEarlierMark(t *testing.T) {
+	earlier := func(at int64) string {
+		return `{"cliSessionId":"c1",` + strings.Replace(wholeCutMark, "1500", strconv.FormatInt(at, 10), 1) + `}`
+	}
+	newer, older := laterQuit.UnixMilli()-1000, laterQuit.UnixMilli()-2000
+	bare := []string{"cliSessionId"}
+	notes := []string{"cliSessionId", "quitCutOthersTurn", "stoppedTasks"}
+	for name, c := range map[string]struct {
+		dst, a, c    string
+		want         int64
+		wantA, wantC []string
+	}{
+		"from another account": {`{"cliSessionId":"c1"}`, earlier(newer), `{"cliSessionId":"c1"}`, newer, bare, bare},
+		"the target's own":     {earlier(newer), `{"cliSessionId":"c1"}`, earlier(older), newer, bare, notes},
+		"the newer of two":     {`{"cliSessionId":"c1"}`, earlier(older), earlier(newer), newer, notes, bare},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			dst := filepath.Join(root, "b", "ob", "local_one.json")
+			write(t, dst, c.dst)
+			write(t, filepath.Join(root, "a", "oa", "local_one.json"), c.a)
+			write(t, filepath.Join(root, "c", "oc", "local_one.json"), c.c)
+			if cut := takeCutChats(root, "b", "ob", laterQuit, map[string]bool{"c1": true}); len(cut) != 1 {
+				t.Fatalf("cut = %+v, want the chat", cut)
+			}
+			wantObj, err := parseObject("want", []byte(earlier(c.want)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			gotObj, err := readObject(dst)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, _ := wantObj.encode("")
+			if got, _ := gotObj.encode(""); string(got) != string(want) {
+				t.Errorf("marked entry = %s, want %s", got, want)
+			}
+			if got := entryKeys(t, filepath.Join(root, "a", "oa", "local_one.json")); !reflect.DeepEqual(got, c.wantA) {
+				t.Errorf("copy in a has %v, want %v", got, c.wantA)
+			}
+			if got := entryKeys(t, filepath.Join(root, "c", "oc", "local_one.json")); !reflect.DeepEqual(got, c.wantC) {
+				t.Errorf("copy in c has %v, want %v", got, c.wantC)
+			}
+		})
+	}
+}
+
+// An earlier mark that no longer says where the chat is, or that Claude
+// would drop right after the restart, is not moved: the chat gets a mark
+// that waits for the person. That is a mark written no later than the
+// chat's last activity on any copy, or with less than markMargin of its day
+// left.
+func TestTakeCutChatsSkipsOutdatedEarlierMark(t *testing.T) {
+	fresh := laterQuit.UnixMilli() - 1000
+	edge := laterQuit.Add(markMargin - markLasts).UnixMilli()
+	for name, c := range map[string]struct {
+		at, activity int64
+		moves        bool
+	}{
+		"fresh":                {fresh, 0, true},
+		"activity after it":    {fresh, fresh + 1, false},
+		"activity at its time": {fresh, fresh, false},
+		"activity before it":   {fresh, fresh - 1, true},
+		"margin just left":     {edge + 1, 0, true},
+		"margin used up":       {edge, 0, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			dst := filepath.Join(root, "b", "ob", "local_one.json")
+			write(t, dst, fmt.Sprintf(`{"cliSessionId":"c1","lastActivityAt":%d}`, c.activity))
+			mark := fmt.Sprintf(`{"cliSessionId":"c1","interruptedByQuitAt":%d,"interruptedAwaitingPerson":false}`, c.at)
+			write(t, filepath.Join(root, "a", "oa", "local_one.json"), mark)
+			if cut := takeCutChats(root, "b", "ob", laterQuit, map[string]bool{"c1": true}); len(cut) != 1 {
+				t.Fatalf("cut = %+v, want the chat", cut)
+			}
+			got := readJSON(t, dst)
+			want := map[string]any{"cliSessionId": "c1", "lastActivityAt": float64(c.activity), "interruptedByQuitAt": float64(c.at), "interruptedAwaitingPerson": false}
+			if !c.moves {
+				want["interruptedByQuitAt"], want["interruptedAwaitingPerson"] = float64(laterQuit.UnixMilli()), true
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("target = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// When Claude marked the chat at this quit, a copy that still holds an
+// earlier mark loses it too, so that only the target holds one.
+func TestTakeCutChatsClearsEveryOtherMark(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "a", "oa", "local_one.json"), `{"cliSessionId":"c1","interruptedByQuitAt":1500,"interruptedAwaitingPerson":false}`)
+	other := filepath.Join(root, "c", "oc", "local_one.json")
+	write(t, other, `{"cliSessionId":"c1","interruptedByQuitAt":900,"interruptedAwaitingPerson":true,"turnOpenAt":800}`)
+	dst := filepath.Join(root, "b", "ob", "local_one.json")
+	write(t, dst, `{"cliSessionId":"c1"}`)
+	if cut := takeCutChats(root, "b", "ob", time.UnixMilli(1000), nil); len(cut) != 1 {
+		t.Fatalf("cut = %+v, want the chat", cut)
+	}
+	if got := readJSON(t, dst); got["interruptedByQuitAt"] != float64(1500) {
+		t.Errorf("target = %v, want the mark of this quit", got)
+	}
+	if got := entryKeys(t, other); !reflect.DeepEqual(got, []string{"cliSessionId"}) {
+		t.Errorf("third copy kept %v", got)
+	}
+}
+
+// The copy the mark moves from is cleared last: when another copy cannot
+// be cleared and the target is put back, the newest mark is still there.
+func TestTakeCutChatsClearsMovedCopyLast(t *testing.T) {
+	root := t.TempDir()
+	const newest = `{"cliSessionId":"c1","interruptedByQuitAt":1600,"interruptedAwaitingPerson":false}`
+	src := filepath.Join(root, "a", "oa", "local_one.json")
+	write(t, src, newest)
+	other := filepath.Join(root, "c", "oc", "local_one.json")
+	write(t, other, `{"cliSessionId":"c1","interruptedByQuitAt":1500,"interruptedAwaitingPerson":false}`)
+	if err := os.MkdirAll(other+".switcher-tmp", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(root, "b", "ob", "local_one.json")
+	const own = `{"cliSessionId":"c1"}`
+	write(t, dst, own)
+	if cut := takeCutChats(root, "b", "ob", time.UnixMilli(1000), nil); len(cut) != 0 {
+		t.Fatalf("cut = %+v, want none", cut)
+	}
+	if got := read(t, dst); got != own {
+		t.Errorf("target = %s, want it as it was", got)
+	}
+	if got := read(t, src); got != newest {
+		t.Errorf("source = %s, want the newest mark kept", got)
+	}
+}
+
+// When the target holds the newest mark itself, a copy that cannot be
+// cleared does not stop the others from being cleared: there is nothing to
+// put back, and any mark left could continue the chat again.
+func TestTakeCutChatsClearsWhatItCan(t *testing.T) {
+	root := t.TempDir()
+	dst := filepath.Join(root, "b", "ob", "local_one.json")
+	const own = `{"cliSessionId":"c1","interruptedByQuitAt":1500,"interruptedAwaitingPerson":false}`
+	write(t, dst, own)
+	stuck := filepath.Join(root, "a", "oa", "local_one.json")
+	const older = `{"cliSessionId":"c1","interruptedByQuitAt":900,"interruptedAwaitingPerson":true}`
+	write(t, stuck, older)
+	if err := os.MkdirAll(stuck+".switcher-tmp", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(root, "c", "oc", "local_one.json")
+	write(t, other, `{"cliSessionId":"c1","interruptedByQuitAt":800,"interruptedAwaitingPerson":true}`)
+	if cut := takeCutChats(root, "b", "ob", time.UnixMilli(1000), nil); len(cut) != 1 {
+		t.Fatalf("cut = %+v, want the chat", cut)
+	}
+	if got := read(t, dst); got != own {
+		t.Errorf("target = %s, want its own mark", got)
+	}
+	if got := read(t, stuck); got != older {
+		t.Errorf("copy that cannot be written = %s, want it as it was", got)
+	}
+	if got := entryKeys(t, other); !reflect.DeepEqual(got, []string{"cliSessionId"}) {
+		t.Errorf("writable copy kept %v", got)
+	}
+}
+
+// Of two marks from this quit, the newer moves, whichever folder comes
+// first.
+func TestTakeCutChatsTakesNewestMark(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "a", "oa", "local_one.json"), `{"cliSessionId":"c1","interruptedByQuitAt":1500,"interruptedAwaitingPerson":true}`)
+	write(t, filepath.Join(root, "c", "oc", "local_one.json"), `{"cliSessionId":"c1","interruptedByQuitAt":1600,"interruptedAwaitingPerson":false}`)
+	dst := filepath.Join(root, "b", "ob", "local_one.json")
+	write(t, dst, `{"cliSessionId":"c1"}`)
+	if cut := takeCutChats(root, "b", "ob", time.UnixMilli(1000), nil); len(cut) != 1 {
+		t.Fatalf("cut = %+v, want the chat", cut)
+	}
+	want := "{\n\t\"cliSessionId\": \"c1\",\n\t\"interruptedByQuitAt\": 1600,\n\t\"interruptedAwaitingPerson\": false\n}"
+	if got := read(t, dst); got != want {
+		t.Errorf("marked entry = %s, want %s", got, want)
+	}
+}
+
+// When a copy cannot be cleared, the target gets no mark: two copies with
+// one would continue the chat twice. The target is put back as it was and
+// the chat is not offered. That holds for a moved mark, and for a running
+// chat whose other copy keeps an open turn or older mark.
+func TestTakeCutChatsKeepsMarkThatCannotLeave(t *testing.T) {
+	for name, c := range map[string]struct {
+		src     string
+		running map[string]bool
+	}{
+		"moved":   {`{"cliSessionId":"c1","interruptedByQuitAt":1500,"interruptedAwaitingPerson":false}`, nil},
+		"running": {`{"cliSessionId":"c1","turnOpenAt":1200,"turnOpenFor":""}`, map[string]bool{"c1": true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			src := filepath.Join(root, "a", "oa", "local_one.json")
+			write(t, src, c.src)
+			// The temporary file the entry would be rewritten through cannot
+			// be made.
+			if err := os.MkdirAll(src+".switcher-tmp", 0o700); err != nil {
+				t.Fatal(err)
+			}
+			dst := filepath.Join(root, "b", "ob", "local_one.json")
+			const own = `{"cliSessionId":"c1","title":"One"}`
+			write(t, dst, own)
+			if cut := takeCutChats(root, "b", "ob", time.UnixMilli(1000), c.running); len(cut) != 0 {
+				t.Fatalf("cut = %+v, want none", cut)
+			}
+			if got := read(t, dst); got != own {
+				t.Errorf("target = %s, want it as it was", got)
+			}
+			if got := read(t, src); got != c.src {
+				t.Errorf("source = %s, want it as it was", got)
+			}
+		})
+	}
+}
+
+// clearCutMark, for a copy the mark moved away from, removes every key of it.
+func TestClearCutMarkRemovesEveryKey(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "local_one.json")
+	write(t, p, `{"cliSessionId":"c1",`+wholeCutMark+`}`)
+	if err := clearCutMark(p); err != nil {
+		t.Fatal(err)
+	}
+	if got := entryKeys(t, p); !reflect.DeepEqual(got, []string{"cliSessionId"}) {
+		t.Fatalf("left %v", got)
+	}
+}
+
+// Ordinary imports never bring a quit mark: a new copy starts without one.
+// A copy brought up to date keeps its own while it is newer than the chat's
+// last activity in the other copy, and loses it when the chat went on
+// after it: opening the chat would then continue it from a turn long gone.
+func TestSyncSessionsLeavesQuitMarksOut(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "a", "oa", "local_one.json"), `{"cliSessionId":"c1","lastActivityAt":300,`+wholeCutMark+`}`)
+	write(t, filepath.Join(root, "a", "oa", "local_two.json"), `{"cliSessionId":"c2","lastActivityAt":300,`+wholeCutMark+`}`)
+	write(t, filepath.Join(root, "a", "oa", "local_three.json"), `{"cliSessionId":"c3","lastActivityAt":300,`+wholeCutMark+`}`)
+	write(t, filepath.Join(root, "a", "oa", "local_four.json"), `{"cliSessionId":"c4","lastActivityAt":300,`+wholeCutMark+`}`)
+	// b's older copy of c2 was marked after a's last activity, its copy of
+	// c3 before it.
+	two := filepath.Join(root, "b", "ob", "local_two.json")
+	write(t, two, `{"cliSessionId":"c2","lastActivityAt":100,"interruptedByQuitAt":900,"interruptedAwaitingPerson":false}`)
+	three := filepath.Join(root, "b", "ob", "local_three.json")
+	write(t, three, `{"cliSessionId":"c3","lastActivityAt":100,"interruptedByQuitAt":200,"interruptedAwaitingPerson":true,"stoppedTasks":["b0"]}`)
+	// b's copy of c4 was marked at the very moment of a's last activity.
+	four := filepath.Join(root, "b", "ob", "local_four.json")
+	write(t, four, `{"cliSessionId":"c4","lastActivityAt":100,"interruptedByQuitAt":300,"interruptedAwaitingPerson":true}`)
+	if n, err := syncSessions(root, "b", "ob", root+".removed"); err != nil || n != 4 {
+		t.Fatalf("sync = %d, %v; want every chat", n, err)
+	}
+	if got := entryKeys(t, filepath.Join(root, "b", "ob", "local_one.json")); !reflect.DeepEqual(got, []string{"cliSessionId", "lastActivityAt"}) {
+		t.Errorf("new copy has %v, want no mark", got)
+	}
+	want := "{\n\t\"cliSessionId\": \"c2\",\n\t\"lastActivityAt\": 300,\n\t\"interruptedByQuitAt\": 900,\n\t\"interruptedAwaitingPerson\": false\n}"
+	if got := read(t, two); got != want {
+		t.Errorf("copy marked after the activity = %s, want the newer chat with its own mark", got)
+	}
+	for name, p := range map[string]string{"before": three, "at": four} {
+		if got := entryKeys(t, p); !reflect.DeepEqual(got, []string{"cliSessionId", "lastActivityAt"}) {
+			t.Errorf("copy marked %s the activity has %v, want no mark", name, got)
+		}
+	}
+}
+
+// A copy brought up to date from one that goes on in another conversation,
+// as after a /clear, loses its mark whatever its time: the mark is about
+// the conversation the chat left.
+func TestImportEntryDropsMarkOfConversationLeft(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src.json")
+	write(t, src, `{"cliSessionId":"c2","lastActivityAt":300}`)
+	dst := filepath.Join(dir, "dst.json")
+	write(t, dst, `{"cliSessionId":"c1","lastActivityAt":100,"interruptedByQuitAt":900,"interruptedAwaitingPerson":true}`)
+	if err := importEntry(src, dst, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := entryKeys(t, dst); !reflect.DeepEqual(got, []string{"cliSessionId", "lastActivityAt"}) {
+		t.Errorf("copy has %v, want no mark", got)
+	}
+}
+
+// A mark a copy keeps comes exactly as it is. Claude takes one without
+// interruptedAwaitingPerson for a mark that waits for the person, and the
+// null of the newer copy must not turn it into one that goes on by itself.
+func TestSyncSessionsKeepsOwnMarkExactly(t *testing.T) {
+	root := t.TempDir()
+	const newer = `{"cliSessionId":"c1","lastActivityAt":300,"interruptedAwaitingPerson":null}`
+	write(t, filepath.Join(root, "a", "oa", "local_one.json"), newer)
+	write(t, filepath.Join(root, "a", "oa", "local_two.json"), strings.Replace(newer, "c1", "c2", 1))
+	waits := filepath.Join(root, "b", "ob", "local_one.json")
+	write(t, waits, `{"cliSessionId":"c1","lastActivityAt":100,"interruptedByQuitAt":900}`)
+	goesOn := filepath.Join(root, "b", "ob", "local_two.json")
+	write(t, goesOn, `{"cliSessionId":"c2","lastActivityAt":100,"interruptedByQuitAt":900,"interruptedAwaitingPerson":null}`)
+	if n, err := syncSessions(root, "b", "ob", root+".removed"); err != nil || n != 2 {
+		t.Fatalf("sync = %d, %v; want both chats", n, err)
+	}
+	if got := entryKeys(t, waits); !reflect.DeepEqual(got, []string{"cliSessionId", "lastActivityAt", "interruptedByQuitAt"}) {
+		t.Errorf("kept mark without interruptedAwaitingPerson came out with keys %v", got)
+	}
+	if got := readJSON(t, goesOn); len(got) != 4 || got["interruptedByQuitAt"] != float64(900) || got["interruptedAwaitingPerson"] != nil {
+		t.Errorf("kept mark with a null = %v, want it as it was", got)
+	}
+}
+
+// Claude saves interruptedAwaitingPerson as null in every entry. That is no
+// mark, so an entry with nothing else to keep out is copied byte for byte,
+// and a refresh leaves the null as it is.
+func TestSyncSessionsLeavesNullMarkAlone(t *testing.T) {
+	root := t.TempDir()
+	const entry = `{"cliSessionId":"c1","lastActivityAt":300,"title":"One","interruptedAwaitingPerson":null}`
+	write(t, filepath.Join(root, "a", "oa", "local_one.json"), entry)
+	write(t, filepath.Join(root, "a", "oa", "local_two.json"), strings.Replace(entry, "c1", "c2", 1))
+	two := filepath.Join(root, "b", "ob", "local_two.json")
+	write(t, two, `{"cliSessionId":"c2","lastActivityAt":100,"interruptedAwaitingPerson":null}`)
+	if n, err := syncSessions(root, "b", "ob", root+".removed"); err != nil || n != 2 {
+		t.Fatalf("sync = %d, %v; want both chats", n, err)
+	}
+	if got := read(t, filepath.Join(root, "b", "ob", "local_one.json")); got != entry {
+		t.Errorf("new copy = %s, want %s as it was", got, entry)
+	}
+	if got := read(t, two); got != strings.Replace(entry, "c1", "c2", 1) {
+		t.Errorf("updated copy = %s, want the newer entry as it was", got)
 	}
 }
