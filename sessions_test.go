@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -158,12 +159,33 @@ func TestSyncSessionsKeepsNewerChatAfterClear(t *testing.T) {
 	}
 }
 
-// Remote Control sessions belong to the account that started them (issue #81).
+// The keys a chat keeps per account for its Remote Control and cloud sessions.
+var remoteSessionKeys = []string{"bridgeSessionIds", "cloudSessionId", "remoteControlKeptServerCopyId", "remoteControlCopyKeptToPark", "pinCopyId", "remoteControlLiveAtUpdateQuit", "remoteControlAwaitsSignIn"}
+
+// Remote Control and cloud sessions belong to the account that started them
+// (issue #81), and so do the keys that point at them. A newer copy from
+// another account brings none of them and leaves the account's own alone,
+// and a new copy has none.
 func TestSyncSessionsKeepsRemoteSessionsPerAccount(t *testing.T) {
 	root := t.TempDir()
-	write(t, filepath.Join(root, "a", "oa", "local_same.json"), `{"cliSessionId":"chat","title":"Fix login","lastActivityAt":300,"bridgeSessionIds":["session_a"],"cloudSessionId":"cloud_a","remoteControlKeptServerCopyId":"kept_a","remoteControlUserEnabled":true}`)
+	write(t, filepath.Join(root, "a", "oa", "local_same.json"), `{"cliSessionId":"chat","title":"Fix login","lastActivityAt":300,`+
+		`"bridgeSessionIds":["session_a1","session_a2"],"cloudSessionId":"cse_cloud_a",`+
+		`"remoteControlKeptServerCopyId":"session_a1","remoteControlCopyKeptToPark":"session_a1","pinCopyId":"session_a2",`+
+		`"remoteControlLiveAtUpdateQuit":{"at":1767000000000,"accountId":"account-a","bridgeSessionId":"session_a2"},`+
+		`"remoteControlAwaitsSignIn":{"at":1767000000000,"accountId":"account-a","query":null},`+
+		`"cloudMoveLeftFiles":true,"remoteControlUserEnabled":true}`)
+	// Each of the account's own keys names one of its own sessions, so the
+	// app would keep them all. It has no sign-in mark.
 	own := filepath.Join(root, "b", "ob", "local_same.json")
-	write(t, own, `{"cliSessionId":"chat","title":"Old title","lastActivityAt":100,"bridgeSessionIds":["session_b"]}`)
+	before := `{"cliSessionId":"chat","title":"Old title","lastActivityAt":100,` +
+		`"bridgeSessionIds":["session_b1","session_b2"],"cloudSessionId":"cse_cloud_b",` +
+		`"remoteControlKeptServerCopyId":"session_b1","remoteControlCopyKeptToPark":"session_b1","pinCopyId":"cse_b2",` +
+		`"remoteControlLiveAtUpdateQuit":{"at":1766000000000,"accountId":"account-b","bridgeSessionId":"session_b2","byApp":true}}`
+	write(t, own, before)
+	var want map[string]any
+	if err := json.Unmarshal([]byte(before), &want); err != nil {
+		t.Fatal(err)
+	}
 	for i := range 2 {
 		n, err := syncSessions(root, "b", "ob", root+".removed")
 		if err != nil || (i == 0 && n != 1) || (i == 1 && n != 0) {
@@ -174,12 +196,12 @@ func TestSyncSessionsKeepsRemoteSessionsPerAccount(t *testing.T) {
 	if got["title"] != "Fix login" || got["lastActivityAt"] != float64(300) || got["remoteControlUserEnabled"] != true {
 		t.Fatalf("the newer chat did not arrive: %v", got)
 	}
-	if ids, _ := got["bridgeSessionIds"].([]any); len(ids) != 1 || ids[0] != "session_b" {
-		t.Fatalf("bridgeSessionIds = %v; want the account's own session_b", got["bridgeSessionIds"])
+	if got["cloudMoveLeftFiles"] != true {
+		t.Error("cloudMoveLeftFiles, about files on this computer, did not come with the newer copy")
 	}
-	for _, k := range []string{"cloudSessionId", "remoteControlKeptServerCopyId"} {
-		if _, ok := got[k]; ok {
-			t.Fatalf("%s came over from the other account", k)
+	for _, k := range remoteSessionKeys {
+		if !reflect.DeepEqual(got[k], want[k]) {
+			t.Errorf("%s = %v; want the account's own, %v", k, got[k], want[k])
 		}
 	}
 
@@ -187,12 +209,205 @@ func TestSyncSessionsKeepsRemoteSessionsPerAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	fresh := readJSON(t, filepath.Join(root, "c", "oc", "local_same.json"))
-	if fresh["title"] != "Fix login" {
+	if fresh["title"] != "Fix login" || fresh["cloudMoveLeftFiles"] != true {
 		t.Fatalf("new account got %v", fresh)
 	}
-	for _, k := range []string{"bridgeSessionIds", "cloudSessionId", "remoteControlKeptServerCopyId"} {
+	for _, k := range remoteSessionKeys {
 		if _, ok := fresh[k]; ok {
-			t.Fatalf("new account got another account's %s", k)
+			t.Errorf("new account got another account's %s", k)
+		}
+	}
+}
+
+// spawnAt reads the remoteControlSpawn of the entry at path.
+func spawnAt(t *testing.T, path string) map[string]any {
+	t.Helper()
+	spawn, _ := readJSON(t, path)["remoteControlSpawn"].(map[string]any)
+	return spawn
+}
+
+// wantSpawn fails unless the entry at path has the remoteControlSpawn want.
+func wantSpawn(t *testing.T, path, want string) {
+	t.Helper()
+	var w map[string]any
+	if err := json.Unmarshal([]byte(want), &w); err != nil {
+		t.Fatal(err)
+	}
+	if got := spawnAt(t, path); !reflect.DeepEqual(got, w) {
+		t.Fatalf("%s: remoteControlSpawn = %v; want %v", path, got, w)
+	}
+}
+
+// A chat started from the phone or claude.ai names the Remote Control session
+// it came from in remoteControlSpawn. That session stays with the account
+// that started the chat, and the other account gets the chat detached from
+// it. The rest of remoteControlSpawn, with the folder the chat was served
+// from, comes with the newest copy, but flags the app only turns on are not
+// turned back off.
+func TestSyncSessionsKeepsPhoneStartedSessionPerAccount(t *testing.T) {
+	root := t.TempDir()
+	started := filepath.Join(root, "a", "oa", "local_phone.json")
+	write(t, started, `{"cliSessionId":"phone","title":"From the phone","lastActivityAt":300,"bridgeSessionIds":["session_p1"],`+
+		`"remoteControlSpawn":{"ccrSessionId":"session_p1","folder":"/work","pickedFolder":"/work/app","rcChild":false,"createdByProgram":false}}`)
+
+	if _, err := syncSessions(root, "c", "oc", root+".removed"); err != nil {
+		t.Fatal(err)
+	}
+	copied := filepath.Join(root, "c", "oc", "local_phone.json")
+	wantSpawn(t, copied, `{"folder":"/work","pickedFolder":"/work/app","rcChild":false,"createdByProgram":false}`)
+
+	// The account where the chat is attached learns more about it.
+	write(t, started, `{"cliSessionId":"phone","title":"From the phone","lastActivityAt":300,"bridgeSessionIds":["session_p1"],`+
+		`"remoteControlSpawn":{"ccrSessionId":"session_p1","folder":"/work","pickedFolder":"/work/app","rcChild":false,"createdByProgram":true,"projectThreadChild":true}}`)
+	// The app saves a spawn without a session as detached, with an empty
+	// ccrSessionId. Then the chat is worked on in the other account, in
+	// the same CLI session. A key the switcher does not know comes along.
+	write(t, copied, `{"cliSessionId":"phone","title":"Renamed elsewhere","lastActivityAt":400,`+
+		`"remoteControlSpawn":{"ccrSessionId":"","folder":"/work","pickedFolder":"/work/app","detachedAt":0,"rcChild":false,"createdByProgram":false,"futureKey":1}}`)
+	for i := range 2 {
+		n, err := syncSessions(root, "a", "oa", root+".removed")
+		if err != nil || (i == 0 && n != 1) || (i == 1 && n != 0) {
+			t.Fatalf("sync back %d = %d, %v", i, n, err)
+		}
+	}
+	if got := readJSON(t, started); got["title"] != "Renamed elsewhere" {
+		t.Fatalf("the newer chat did not arrive: %v", got)
+	}
+	wantSpawn(t, started, `{"ccrSessionId":"session_p1","folder":"/work","pickedFolder":"/work/app","rcChild":false,"createdByProgram":true,"projectThreadChild":true,"futureKey":1}`)
+
+	// The app never removes remoteControlSpawn, so a copy without one
+	// leaves the account's own as it is.
+	write(t, filepath.Join(root, "a", "oa", "local_plain.json"), `{"cliSessionId":"plain","lastActivityAt":300}`)
+	plain := filepath.Join(root, "b", "ob", "local_plain.json")
+	write(t, plain, `{"cliSessionId":"plain","lastActivityAt":100,"remoteControlSpawn":{"ccrSessionId":"session_q1","folder":"/work"}}`)
+	if _, err := syncSessions(root, "b", "ob", root+".removed"); err != nil {
+		t.Fatal(err)
+	}
+	wantSpawn(t, plain, `{"ccrSessionId":"session_q1","folder":"/work"}`)
+}
+
+// The app refuses /clear in a chat attached to the phone session it was
+// started from, but not in the detached copy in another account. When that
+// copy brings a cleared conversation, the account where the chat is
+// attached detaches it, as the app does, and keeps its session.
+func TestSyncSessionsDetachesPhoneStartedChatClearedElsewhere(t *testing.T) {
+	root := t.TempDir()
+	attachedChat := filepath.Join(root, "a", "oa", "local_phone.json")
+	write(t, attachedChat, `{"cliSessionId":"before-clear","lastActivityAt":100,"bridgeSessionIds":["session_p1"],`+
+		`"remoteControlSpawn":{"ccrSessionId":"session_p1","folder":"/work"}}`)
+	write(t, filepath.Join(root, "c", "oc", "local_phone.json"), `{"cliSessionId":"after-clear","lastActivityAt":300,`+
+		`"remoteControlSpawn":{"ccrSessionId":"","folder":"/work","detachedAt":0}}`)
+	// A chat detached before keeps the time it was detached.
+	detachedChat := filepath.Join(root, "a", "oa", "local_done.json")
+	write(t, detachedChat, `{"cliSessionId":"done-before-clear","lastActivityAt":100,`+
+		`"remoteControlSpawn":{"ccrSessionId":"session_d1","folder":"/work","detachedAt":1234}}`)
+	write(t, filepath.Join(root, "c", "oc", "local_done.json"), `{"cliSessionId":"done-after-clear","lastActivityAt":300,`+
+		`"remoteControlSpawn":{"ccrSessionId":"","folder":"/work","detachedAt":0}}`)
+
+	from := time.Now().UnixMilli()
+	for i := range 2 {
+		n, err := syncSessions(root, "a", "oa", root+".removed")
+		if err != nil || (i == 0 && n != 2) || (i == 1 && n != 0) {
+			t.Fatalf("sync %d = %d, %v", i, n, err)
+		}
+	}
+	to := time.Now().UnixMilli()
+	if got := readJSON(t, attachedChat); got["cliSessionId"] != "after-clear" {
+		t.Fatalf("the cleared chat did not arrive: %v", got)
+	}
+	spawn := spawnAt(t, attachedChat)
+	at, _ := spawn["detachedAt"].(float64)
+	if spawn["ccrSessionId"] != "session_p1" || at < float64(from) || at > float64(to) {
+		t.Fatalf("remoteControlSpawn = %v; want session_p1, detached between %d and %d", spawn, from, to)
+	}
+	wantSpawn(t, detachedChat, `{"ccrSessionId":"session_d1","folder":"/work","detachedAt":1234}`)
+}
+
+// A chat without a CLI session can name it as missing, null or "". Those are
+// the same absent ID, so a copy that differs only in how it says so leaves
+// the chat attached.
+func TestSyncSessionsAbsentCLISessionKeepsChatAttached(t *testing.T) {
+	root := t.TempDir()
+	cases := []struct{ name, own, src string }{
+		{"local_null.json", `"cliSessionId":null,`, ``},
+		{"local_empty.json", `"cliSessionId":"",`, `"cliSessionId":null,`},
+		{"local_missing.json", ``, `"cliSessionId":"",`},
+	}
+	for i, c := range cases {
+		write(t, filepath.Join(root, "a", "oa", c.name), fmt.Sprintf(`{%s"lastActivityAt":100,"bridgeSessionIds":["session_n%d"],`+
+			`"remoteControlSpawn":{"ccrSessionId":"session_n%d","folder":"/work"}}`, c.own, i, i))
+		write(t, filepath.Join(root, "c", "oc", c.name), `{`+c.src+`"lastActivityAt":300,`+
+			`"remoteControlSpawn":{"ccrSessionId":"","folder":"/work","detachedAt":0}}`)
+	}
+	if n, err := syncSessions(root, "a", "oa", root+".removed"); err != nil || n != len(cases) {
+		t.Fatalf("sync = %d, %v", n, err)
+	}
+	for i, c := range cases {
+		wantSpawn(t, filepath.Join(root, "a", "oa", c.name), fmt.Sprintf(`{"ccrSessionId":"session_n%d","folder":"/work"}`, i))
+	}
+}
+
+// The app can also rewind a chat and keep its CLI session: it copies the
+// old transcript to a new ID and adds a rewind edge with a new id. It refuses
+// that too while the chat is attached, so a newer copy with an edge the
+// account does not have detaches the chat there. An edge that only changed
+// is no rewind.
+func TestSyncSessionsDetachesPhoneStartedChatRewoundElsewhere(t *testing.T) {
+	root := t.TempDir()
+	const edge = `{"id":"edge-1","parent":"cli-old","child":"%s","at":1000}`
+	rewound := filepath.Join(root, "a", "oa", "local_phone.json")
+	write(t, rewound, `{"cliSessionId":"rw-phone","lastActivityAt":100,"bridgeSessionIds":["session_p1"],`+
+		`"rewindEdges":[`+fmt.Sprintf(edge, "rw-phone")+`],"remoteControlSpawn":{"ccrSessionId":"session_p1","folder":"/work"}}`)
+	write(t, filepath.Join(root, "c", "oc", "local_phone.json"), `{"cliSessionId":"rw-phone","lastActivityAt":300,`+
+		`"rewindEdges":[`+fmt.Sprintf(edge, "copy-2")+`,{"id":"edge-2","parent":"copy-2","child":"rw-phone","at":2000,"forkPoint":"m1","parentIsCopy":true}],`+
+		`"remoteControlSpawn":{"ccrSessionId":"","folder":"/work","detachedAt":0}}`)
+	kept := filepath.Join(root, "a", "oa", "local_kept.json")
+	write(t, kept, `{"cliSessionId":"rw-kept","lastActivityAt":100,"bridgeSessionIds":["session_k1"],`+
+		`"rewindEdges":[`+fmt.Sprintf(edge, "rw-kept")+`],"remoteControlSpawn":{"ccrSessionId":"session_k1","folder":"/work"}}`)
+	write(t, filepath.Join(root, "c", "oc", "local_kept.json"), `{"cliSessionId":"rw-kept","lastActivityAt":300,`+
+		`"rewindEdges":[`+fmt.Sprintf(edge, "copy-k")+`],"remoteControlSpawn":{"ccrSessionId":"","folder":"/work","detachedAt":0}}`)
+
+	from := time.Now().UnixMilli()
+	if n, err := syncSessions(root, "a", "oa", root+".removed"); err != nil || n != 2 {
+		t.Fatalf("sync = %d, %v", n, err)
+	}
+	to := time.Now().UnixMilli()
+	if edges, _ := readJSON(t, rewound)["rewindEdges"].([]any); len(edges) != 2 {
+		t.Fatalf("the rewound chat did not arrive: %v", edges)
+	}
+	spawn := spawnAt(t, rewound)
+	at, _ := spawn["detachedAt"].(float64)
+	if spawn["ccrSessionId"] != "session_p1" || at < float64(from) || at > float64(to) {
+		t.Fatalf("remoteControlSpawn = %v; want session_p1, detached between %d and %d", spawn, from, to)
+	}
+	wantSpawn(t, kept, `{"ccrSessionId":"session_k1","folder":"/work"}`)
+}
+
+// /clear moves a chat to a new CLI session (issue #38). The newer copy brings
+// the new one, and the account keeps its own remote sessions for the chat.
+func TestSyncSessionsKeepsRemoteSessionsAcrossClear(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "a", "oa", "local_same.json"), `{"cliSessionId":"after-clear","lastActivityAt":300,"bridgeSessionIds":["session_a1"],`+
+		`"remoteControlCopyKeptToPark":"session_a1","pinCopyId":"session_a1","remoteControlLiveAtUpdateQuit":{"at":1767000000000,"accountId":"account-a"}}`)
+	own := filepath.Join(root, "b", "ob", "local_same.json")
+	before := `{"cliSessionId":"before-clear","lastActivityAt":100,"bridgeSessionIds":["session_b1"],` +
+		`"remoteControlKeptServerCopyId":"session_b1","remoteControlCopyKeptToPark":"session_b1","pinCopyId":"session_b1",` +
+		`"remoteControlLiveAtUpdateQuit":{"at":1766000000000,"accountId":"account-b","bridgeSessionId":"session_b1"}}`
+	write(t, own, before)
+	var want map[string]any
+	if err := json.Unmarshal([]byte(before), &want); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := syncSessions(root, "b", "ob", root+".removed"); err != nil || n != 1 {
+		t.Fatalf("sync = %d, %v", n, err)
+	}
+	got := readJSON(t, own)
+	if got["cliSessionId"] != "after-clear" {
+		t.Fatalf("the cleared chat did not arrive: %v", got)
+	}
+	for _, k := range remoteSessionKeys {
+		if !reflect.DeepEqual(got[k], want[k]) {
+			t.Errorf("%s = %v; want the account's own, %v", k, got[k], want[k])
 		}
 	}
 }
