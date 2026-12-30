@@ -251,7 +251,7 @@ func TestAutoTargetSkipsAccountWithoutLimits(t *testing.T) {
 	if got, _ := s.autoTarget(true, idle, now); got != nil {
 		t.Fatalf("switched to %s, which reports no limit", got.UUID)
 	}
-	if n := s.fullNotice(full, now); !strings.Contains(n.body, "No other account has room left.") {
+	if n := s.fullNotice(full, "", now); !strings.Contains(n.body, "No other account has room left.") {
 		t.Fatalf("notice names an account without a limit as having room: %q", n.body)
 	}
 
