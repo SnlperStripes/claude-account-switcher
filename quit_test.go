@@ -3,6 +3,8 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -170,5 +172,44 @@ func TestReplyEnded(t *testing.T) {
 		if got := replyEnded([]byte(part)); got != want {
 			t.Errorf("replyEnded(%q) = %v, want %v", part, got, want)
 		}
+	}
+}
+
+// A running chat Claude did not mark, as after a forced quit, gets a mark
+// that waits for the person: the switcher cannot tell whether it was
+// waiting for an answer, and Claude would go on in its place.
+func TestUnmarkedChatWaitsForPerson(t *testing.T) {
+	f, s, entry := cutChatSetup(t, func(string) {})
+	if err := s.switchTo("a", byHand); err != nil {
+		t.Fatal(err)
+	}
+	o, err := readObject(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := o.get("interruptedAwaitingPerson"); string(v) != "true" || len(f.asked) != 1 {
+		t.Fatalf("entry = %s, asked %d; want a mark that waits for the person", read(t, entry), len(f.asked))
+	}
+}
+
+// Don't continue removes what Claude removes when it does not continue a
+// chat: the mark itself. The notes on the cut turn stay, as Claude leaves
+// them until the chat's next turn.
+func TestDontContinueClearsTheMarkOnly(t *testing.T) {
+	f := fakeApp(t)
+	s := twoAccounts(t, f)
+	entry := filepath.Join(f.d.sessionsDir(), "a", "oa", "local_one.json")
+	write(t, entry, `{"cliSessionId":"c1","title":"One"}`)
+	quitApp = func() error {
+		mark := strings.Replace(wholeCutMark, "1500", strconv.FormatInt(time.Now().UnixMilli()+1000, 10), 1)
+		write(t, entry, `{"cliSessionId":"c1","title":"One",`+mark+`}`)
+		return nil
+	}
+	f.keep = func(chats []cutChat) []bool { return make([]bool, len(chats)) }
+	if err := s.switchTo("a", byHand); err != nil {
+		t.Fatal(err)
+	}
+	if got := entryKeys(t, entry); len(f.asked) != 1 || !reflect.DeepEqual(got, []string{"cliSessionId", "title", "quitCutOthersTurn", "stoppedTasks"}) {
+		t.Fatalf("asked %d, entry keys %v; want the mark gone and the notes kept", len(f.asked), got)
 	}
 }

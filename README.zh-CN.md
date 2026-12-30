@@ -235,7 +235,7 @@ Claude 重新启动后，会向每个勾选的聊天发送“The app was quit wh
 
 就在 Claude 退出前，切换器读取最近 30 分钟内有写入的每个 Claude Code 对话的末尾。如果最后一条消息是 Claude 尚未回答的提问或工具结果，或者是一次工具调用，这个聊天就算正在进行。回复已完成但仍有后台代理在工作的聊天也算，因为重启会停掉该代理，之后没有任何东西会开启这个聊天的下一轮：该代理在 `subagents/agent-*.meta.json` 中的记录为 `"requestShape": "background"`，且还没有 `"finished": true`，且其对话在最近 30 分钟内有写入。其他已完成的回复或你自己停止的回复不算。只在等待自己用 `CronCreate` 设定的定时任务的聊天也不算：这种任务不会在磁盘上留下记录，并且会随 Claude 退出而结束，所以切换后需要手动让这个聊天继续。退出可能要花一些时间，所以 Claude 退出后，切换器会再读一遍这期间正在进行的聊天新写入的内容。如果新写入的最后一条消息是模型结束本轮的回复（停止原因为 `end_turn`、`stop_sequence`、`max_tokens` 或 `refusal`，与上面判断回复已完成时相同），这个聊天就没有被打断，不会被继续。其他情况都仍算被打断，包括 Claude 退出时停止聊天所写的说明。
 
-对每个保持勾选的聊天，切换器会在目标账号的聊天条目中写入 Claude 自己在回复中途退出时留下的标记（`interruptedByQuitAt`），并从其他账号的副本中移除该标记，避免同一个聊天被继续两次。Claude 会在重启后 24 小时内继续带有标记的聊天；在此期间无法继续的聊天会停在原处。
+对每个保持勾选的聊天，切换器会把 Claude 自己在回复中途退出时留下的标记移到目标账号的聊天条目中，并从其他账号的副本中移除，避免同一个聊天被继续两次。这个标记是 Claude 在条目中一起保存的这些字段：`interruptedByQuitAt`、`interruptedAwaitingPerson`、`interruptedUnseenResume`、`interruptedByQuitFor`、`interruptedAgentsOnly`、`interruptedAtPermissionsCard`、`interruptedInMadeFolder`、`interruptedByAppCrash`、`turnOpenAt` 和 `turnOpenFor`，以及关于被打断那一轮的 `quitCutOthersTurn` 和 `stoppedTasks`。标记会整体移动，并替换目标条目中较早的标记；有多个标记时以最新的为准；如果其中一个无法从某个副本中移除，就一个也不移动。对于正在进行但 Claude 没有标记的聊天，如果它还有一个 Claude 尚未处理的早先退出标记，且那次退出之后聊天中没有任何新活动、标记离一天期满还有 10 分钟以上，就移动这个标记；否则切换器会写入一个等待你的标记：退出时间，并把 `interruptedAwaitingPerson` 设为 true，因为切换器从外部无法判断这个聊天是否正在等你回答。“不继续”会像 Claude 一样移除标记。在账号之间复制聊天时从不带上标记；被更新的副本只有在自己的标记比另一个账号中该聊天的最后活动更新时才保留它。Claude 会在写下标记的那次退出后 24 小时内继续带有标记的聊天（被移动的早先标记从那次早先的退出算起），但标记为等待你的聊天要等你打开它时才会继续；在此期间无法继续的聊天会停在原处。
 
 在 Windows 上，这个窗口使用 WebView2 绘制，Windows 11 和较新的 Windows 10 已自带。没有 WebView2 时，会改用普通的 Windows 对话框询问同样的问题。在 macOS 上使用 WebKit。在 Linux 上则是 `zenity` 或 `kdialog` 对话框。
 
@@ -286,7 +286,7 @@ Claude 的数据目录因系统和安装方式而异：
 | 已删除聊天 | 条目旁的 `deleted_<id>` | 读取这些标记，已删除的聊天不会被重新导入。在一个账号中删除的聊天，在其他账号中也会删除，除非删除后在那里继续使用过：切换器写入同样的 `deleted_<id>`，并把条目移到其数据文件夹中的 `removed-chats/<account>/<organization>`。切换器不会改动 `~/.claude/projects` 中的对话本身 |
 | 定时任务 | `claude-code-sessions/<account>/<organization>/scheduled-tasks.json` | 让所有账号使用同一份任务列表。切换离开的账号保存着你最新的修改；各副本的运行时间会合并，在一个账号中已运行的时段不会在下一个账号中再次运行。在某个账号中删除的任务会从所有账号中移除。在两个账号中分别创建的同一任务（名称和时间相同）只保留一份，即最近编辑过提示词的那份 |
 | 项目分组 | `local-agent-mode-sessions/<account>/<organization>/spaces.json` | 添加缺失项目、更新较旧的项目，从不删除。不复制另一个组织的 claude.ai 项目链接，在某个账号中删除的项目也不会被复制回来 |
-| 因切换而停住的聊天 | 其 `local_<id>.json` 中的 `interruptedByQuitAt` | 为你选择继续的聊天写入 Claude 自己的退出标记，并从其他账号的副本和你取消勾选的聊天中移除 |
+| 因切换而停住的聊天 | 其 `local_<id>.json` 中的退出标记：`interruptedByQuitAt` 以及上文列出的、Claude 与它一起保存的其他字段 | 把 Claude 自己的退出标记整体移到你选择继续的聊天上，或为 Claude 没有标记的正在进行的聊天写入一个等待你的标记，并从其他账号的副本中移除。对你取消勾选的聊天，像 Claude 一样移除标记 |
 | Claude 最后一次保存的设置 | `config.json.journal` | 切换前，若 Claude 下次启动时会采用它且它是有效的 JSON，就先把它写入 `config.json`；其他日志都会被删除。它不是切换器认识的格式时，或者这期间 Claude 又被启动或保存了设置时，切换会取消，两个文件都保持原样 |
 | 聊天正文 | `~/.claude/projects` | 读取最近 30 分钟内有写入的对话末尾，判断哪些聊天正在回复中。从不写入。这些内容本来就由所有账号共享 |
 | Claude Code 登录信息（仅在开启终端选项时） | `~/.claude/.credentials.json` 中的 `claudeAiOauth` 及该 claude.ai 账号的其他字段；`~/.claude.json` 中的 `oauthAccount`。设置了 `CLAUDE_CONFIG_DIR` 时，两个文件都位于该目录中 | 把当前字段复制到切换器的文件夹，放入新账号已保存的字段，并像 `/login` 一样清除该文件中与账号相关的缓存。操作期间持有 Claude Code 自己刷新 Token 时使用的锁。MCP 服务器的 Token 和其他字段保持不动。两次切换之间只读取这些文件，用来保持当前登录账号的副本为最新 |

@@ -664,7 +664,7 @@ func (s *switcher) askResume(quitAt time.Time, running map[string]bool) {
 			n++
 			continue
 		}
-		if err := clearCutMark(c.path); err != nil {
+		if err := declineCutMark(c.path); err != nil {
 			log.Printf("clear quit mark of %s: %v", c.path, err)
 		}
 	}
