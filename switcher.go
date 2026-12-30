@@ -373,7 +373,6 @@ func (s *switcher) check(ctx context.Context) (string, func() error) {
 		s.mu.Unlock()
 	}
 
-	lastChat := lastChatWrite(s.app().sessionsDir())
 	s.mu.Lock()
 	adding := !s.addingAt.IsZero()
 	if added && adding {
@@ -382,11 +381,8 @@ func (s *switcher) check(ctx context.Context) (string, func() error) {
 		s.addingAt, s.status = time.Time{}, ""
 	}
 	s.saveState()
-	target, cause := s.autoTarget(appRunning(), lastChat, time.Now())
-	notes := s.notices(target, time.Now())
 	s.mu.Unlock()
-	s.onChange()
-	s.send(notes)
+	target, cause := s.look()
 
 	switch {
 	case added && adding:
@@ -396,6 +392,23 @@ func (s *switcher) check(ctx context.Context) (string, func() error) {
 		return tr("Auto switch", "自动切换"), func() error { return s.autoSwitch(target.UUID, cause) }
 	}
 	return "", nil
+}
+
+// look is how check ends once the usage is in: it finds the auto switch that
+// is due, if any, and sends the notifications for what changed since the
+// last look.
+func (s *switcher) look() (*Account, switchCause) {
+	lastChat := lastChatWrite(s.app().sessionsDir())
+	s.mu.Lock()
+	target, cause := s.autoTarget(appRunning(), lastChat, time.Now())
+	// Told under the same lock as notices decides, so a toggle in between
+	// cannot lose or repeat a notice.
+	show := s.shower()
+	notes := s.notices(target, time.Now())
+	s.mu.Unlock()
+	s.onChange()
+	deliver(show, notes)
+	return target, cause
 }
 
 // noticeSignIn records when Claude came up signed in with an account it did
@@ -540,6 +553,12 @@ func onlyStartFailed(err error) bool {
 	return ok
 }
 
+// leftClosed is a restart whose change failed and whose files could not be
+// put back either, so Claude was not started again.
+type leftClosed struct{ error }
+
+func (e leftClosed) Unwrap() error { return e.error }
+
 // notStarted adds a failed start of Claude to what restart returns.
 func notStarted(err, start error) error {
 	if err == nil {
@@ -622,8 +641,8 @@ func (s *switcher) restart(change func(active string) error) (result error) {
 			// closed until someone looks.
 			launch = false
 			log.Printf("restore backup %s: %v", bk, rerr)
-			return fmt.Errorf(tr("%w. Putting Claude's files back failed too (%v), so Claude was not started again. Its files from before the switch are in %s",
-				"%w。放回 Claude 的文件也失败了（%v），因此没有重新启动 Claude。切换前的文件保存在 %s"), err, rerr, bk)
+			return leftClosed{fmt.Errorf(tr("%w. Putting Claude's files back failed too (%v), so Claude was not started again. Its files from before the switch are in %s",
+				"%w。放回 Claude 的文件也失败了（%v），因此没有重新启动 Claude。切换前的文件保存在 %s"), err, rerr, bk)}
 		}
 	}
 	s.askResume(quitAt, running)
@@ -701,19 +720,34 @@ func (s *switcher) autoSwitch(uuid string, cause switchCause) error {
 
 // switchTo signs the app in as uuid, for the reason in cause.
 func (s *switcher) switchTo(uuid string, cause switchCause) (err error) {
-	// An automatic switch that fails for any reason is not tried again for a
-	// while: each try can restart Claude.
-	defer func() {
-		if err != nil && cause != byHand {
-			s.mu.Lock()
-			s.autoPause = time.Now().Add(autoCooldown)
-			s.mu.Unlock()
-		}
-	}()
 	s.mu.Lock()
 	target := s.account(uuid)
 	from := s.active
 	s.mu.Unlock()
+	// An automatic switch that fails for any reason is not tried again for a
+	// while: each try can restart Claude. The look that found it due kept
+	// the "nearly full" notice back, since the switch says so itself. Claude
+	// is still on the account the switch started from, so the next look
+	// sends the notice after all. Not when the switch was made and only
+	// Claude's start failed. A switch that left Claude closed says so
+	// instead, and an earlier failure is forgotten.
+	defer func() {
+		if err != nil && cause != byHand {
+			var notes []notice
+			s.mu.Lock()
+			s.autoPause = time.Now().Add(autoCooldown)
+			var closed leftClosed
+			switch {
+			case errors.As(err, &closed):
+				delete(s.watch.failed, from)
+				notes = append(notes, s.closedNotice(uuid))
+			case !onlyStartFailed(err):
+				s.watch.switchFailed(from, uuid)
+			}
+			s.mu.Unlock()
+			s.send(notes)
+		}
+	}()
 	if target == nil {
 		return errors.New(tr("unknown account", "未知账号"))
 	}
@@ -770,6 +804,9 @@ func (s *switcher) switchTo(uuid string, cause switchCause) (err error) {
 			}
 		}
 		s.active = uuid
+		// A failed switch from the account left is told again should one
+		// fail once Claude is back on it.
+		delete(s.watch.warned, from)
 		s.saveState()
 		var notes []notice
 		if cause != byHand {

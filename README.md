@@ -206,9 +206,10 @@ When an automatic switch fails, for example because Claude did not quit, neither
 
 The switcher tells you on the desktop when:
 
-- the active account is nearly full and Auto-switch is off or has nowhere to go, with the account that has the most room left,
+- the active account is nearly full and Auto-switch is off, has nowhere to go, or tried and failed, with the account that has the most room left,
 - the active account, or another one while the active one is full, has room again after a reset,
 - Auto-switch moved Claude to another account, and why,
+- an automatic switch failed and left Claude closed, because Claude's files could not be put back,
 - an account got signed out and needs **Add account…** again.
 
 Each one comes once per change, not on every check. On Windows they show as notifications of the switcher's tray icon and follow Do not disturb. Turn them off with **Notifications** in the menu.
