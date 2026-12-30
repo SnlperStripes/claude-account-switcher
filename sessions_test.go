@@ -53,6 +53,78 @@ func TestSyncSessionsNewAccountGetsOneEntryPerConversation(t *testing.T) {
 	}
 }
 
+// Unattended runs of a scheduled task older than a day stay in the account
+// that ran them, for their size: the task itself is shared by syncTasks. Runs
+// Claude imported, with importedRunOf, count too. Chats started by hand come
+// along, and so does a run active in the last day. An odd scheduledTaskId
+// does not cost the chat: it comes along as before.
+func TestSyncSessionsLeavesOlderScheduledTaskRuns(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "a", "oa", "local_chat.json"), `{"cliSessionId":"c1","lastActivityAt":100}`)
+	run := filepath.Join(root, "a", "oa", "local_run.json")
+	write(t, run, `{"cliSessionId":"c2","lastActivityAt":200,"scheduledTaskId":"nightly-check"}`)
+	write(t, filepath.Join(root, "a", "oa", "local_imported.json"), `{"cliSessionId":"c5","lastActivityAt":200,"importedRunOf":"nightly-check"}`)
+	recent := time.Now().Add(-time.Hour).UnixMilli()
+	write(t, filepath.Join(root, "a", "oa", "local_recent.json"), `{"cliSessionId":"c3","lastActivityAt":`+strconv.FormatInt(recent, 10)+`,"scheduledTaskId":"nightly-check"}`)
+	write(t, filepath.Join(root, "a", "oa", "local_odd.json"), `{"cliSessionId":"c4","lastActivityAt":150,"scheduledTaskId":7}`)
+	for i := range 2 {
+		n, err := syncSessions(root, "b", "ob", root+".removed")
+		if err != nil || (i == 0 && n != 3) || (i == 1 && n != 0) {
+			t.Fatalf("sync %d = %d, %v; want the chats started by hand and the recent run, once", i, n, err)
+		}
+	}
+	for _, name := range []string{"local_chat.json", "local_recent.json", "local_odd.json"} {
+		if _, err := os.Stat(filepath.Join(root, "b", "ob", name)); err != nil {
+			t.Fatalf("%s did not come along", name)
+		}
+	}
+	for _, name := range []string{"local_run.json", "local_imported.json"} {
+		if _, err := os.Stat(filepath.Join(root, "b", "ob", name)); !os.IsNotExist(err) {
+			t.Fatalf("%s, an older run, was copied into another account", name)
+		}
+	}
+	if _, err := os.Stat(run); err != nil {
+		t.Fatal("the run is gone from the account that ran it")
+	}
+}
+
+// A run someone wrote in or continued is no longer unattended, as Claude
+// marks it, and comes along like any chat, however long ago it was active.
+func TestSyncSessionsCopiesRunsTakenOver(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "a", "oa", "local_wrote.json"), `{"cliSessionId":"w","lastActivityAt":200,"scheduledTaskId":"nightly","personWroteAfterStart":true}`)
+	write(t, filepath.Join(root, "a", "oa", "local_continued.json"), `{"cliSessionId":"c","lastActivityAt":200,"scheduledTaskId":"nightly","scheduledRunContinued":true}`)
+	write(t, filepath.Join(root, "a", "oa", "local_not.json"), `{"cliSessionId":"n","lastActivityAt":200,"scheduledTaskId":"nightly","personWroteAfterStart":false,"scheduledRunContinued":false}`)
+	if n, err := syncSessions(root, "b", "ob", root+".removed"); err != nil || n != 2 {
+		t.Fatalf("sync = %d, %v; want the two runs taken over", n, err)
+	}
+	for _, name := range []string{"local_wrote.json", "local_continued.json"} {
+		if _, err := os.Stat(filepath.Join(root, "b", "ob", name)); err != nil {
+			t.Fatalf("%s did not come along", name)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "b", "ob", "local_not.json")); !os.IsNotExist(err) {
+		t.Fatal("an older run nobody took over was copied")
+	}
+}
+
+// An older run an account lists already, copied there before, is still
+// refreshed from the newer copy, both ways, so the copies do not drift apart.
+func TestSyncSessionsRefreshesListedRun(t *testing.T) {
+	root := t.TempDir()
+	inA := filepath.Join(root, "a", "oa", "local_run.json")
+	inB := filepath.Join(root, "b", "ob", "local_run.json")
+	write(t, inA, `{"cliSessionId":"r","title":"Kept going","lastActivityAt":300,"scheduledTaskId":"nightly"}`)
+	write(t, inB, `{"cliSessionId":"r","title":"Nightly","lastActivityAt":200,"scheduledTaskId":"nightly"}`)
+	if n, err := syncSessions(root, "b", "ob", root+".removed"); err != nil || n != 1 || read(t, inB) != read(t, inA) {
+		t.Fatalf("sync into b = %d, %v; want b's copy refreshed from a", n, err)
+	}
+	write(t, inB, `{"cliSessionId":"r","title":"Kept going in b","lastActivityAt":400,"scheduledTaskId":"nightly"}`)
+	if n, err := syncSessions(root, "a", "oa", root+".removed"); err != nil || n != 1 || read(t, inA) != read(t, inB) {
+		t.Fatalf("sync into a = %d, %v; want a's copy refreshed from b", n, err)
+	}
+}
+
 func TestSyncSessionsDoesNotRestoreDeletedAlias(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "a", "oa", "local_first.json"), `{"cliSessionId":"shared","lastActivityAt":100}`)

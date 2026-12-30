@@ -22,7 +22,16 @@ import (
 // ~/.claude/projects and are shared, so making a chat visible in another
 // account only needs its entry file. A deleted_<id> file, holding the time
 // of the deletion in milliseconds, marks a chat the user deleted; such chats
-// are never copied back.
+// are never copied back. An unattended run of a scheduled task older than
+// runsFollowFor stays in the account that ran it, see unattendedRun. Each run
+// is a chat entry of its own, often about 1 MB, and a task that runs every
+// few hours leaves thousands of them. The task itself is shared by syncTasks,
+// so it still runs once in whichever account is signed in.
+
+// runsFollowFor is how long after its last activity an unattended run of a
+// scheduled task still comes along like any chat, so a run that was just at
+// work follows the switch.
+const runsFollowFor = 24 * time.Hour
 
 // syncSessions copies chat entries from every other account folder into the
 // target account's folder. It adds missing chats and refreshes older copies.
@@ -116,8 +125,15 @@ func syncSessions(root, account, org, removed string) (int, error) {
 		return at
 	}, archived)
 	written := map[string]bool{}
+	oldRun := time.Now().Add(-runsFollowFor).UnixMilli()
 	for _, s := range sources {
 		if deleted[s.localID()] || deletedCLI[s.cli] {
+			continue
+		}
+		// An older run stays where it ran, unless the target lists it
+		// already: then it is refreshed like any chat, or the copies would
+		// drift apart.
+		if _, listed := targets[s.name]; s.run && s.activity < oldRun && !listed {
 			continue
 		}
 		if protectedTargets[s.name] {
@@ -711,6 +727,8 @@ type sessionIndex struct {
 	// and modTime when the entry was last written.
 	archiveVals [3]json.RawMessage
 	modTime     time.Time
+	// run is whether the entry is an unattended run of a scheduled task.
+	run bool
 }
 
 func readSessionIndex(path string) (sessionIndex, error) {
@@ -729,6 +747,10 @@ func readSessionIndex(path string) (sessionIndex, error) {
 		IsArchived             json.RawMessage `json:"isArchived"`
 		ArchiveSetAtMs         json.RawMessage `json:"archiveSetAtMs"`
 		ArchivedInTerminalAtMs json.RawMessage `json:"archivedInTerminalAtMs"`
+		ScheduledTaskID        json.RawMessage `json:"scheduledTaskId"`
+		ImportedRunOf          json.RawMessage `json:"importedRunOf"`
+		PersonWroteAfterStart  json.RawMessage `json:"personWroteAfterStart"`
+		ScheduledRunContinued  json.RawMessage `json:"scheduledRunContinued"`
 	}
 	if err := json.Unmarshal(data, &entry); err != nil {
 		return sessionIndex{}, fmt.Errorf("read session index %s: %w", path, err)
@@ -743,7 +765,26 @@ func readSessionIndex(path string) (sessionIndex, error) {
 		archived: string(entry.IsArchived) == "true", inTerminal: inTerminal, archiveAt: max(setAt, terminalAt),
 		archiveVals: [3]json.RawMessage{entry.IsArchived, entry.ArchiveSetAtMs, entry.ArchivedInTerminalAtMs},
 		modTime:     info.ModTime(),
+		run:         unattendedRun(entry.ScheduledTaskID, entry.ImportedRunOf, entry.PersonWroteAfterStart, entry.ScheduledRunContinued),
 	}, nil
+}
+
+// unattendedRun tells a run of a scheduled task nobody took over the way
+// Claude does: the entry names its task in scheduledTaskId, or in
+// importedRunOf for a run Claude imported, and Claude has not marked that a
+// person wrote in it (personWroteAfterStart) or that it was continued
+// (scheduledRunContinued). A value of another type counts as not set, so an
+// odd entry is copied like any chat.
+func unattendedRun(task, imported, wrote, continued json.RawMessage) bool {
+	return (stringOrEmpty(task) != "" || stringOrEmpty(imported) != "") && string(wrote) != "true" && string(continued) != "true"
+}
+
+// stringOrEmpty reads raw as a JSON string, or "" when it holds another
+// value.
+func stringOrEmpty(raw json.RawMessage) string {
+	var v string
+	_ = json.Unmarshal(raw, &v)
+	return v
 }
 
 // millis reads a time in milliseconds the way Claude checks one: a number.
