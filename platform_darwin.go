@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -31,9 +33,10 @@ var claudeRunning = findClaude
 // probeTimeout bounds each question to macOS about Claude.
 const probeTimeout = 5 * time.Second
 
-// probe asks macOS one question about Claude, with a timeout of its own.
-func probe(name string, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
+// probe asks macOS one question about Claude, with a timeout of its own
+// within ctx's.
+func probe(ctx context.Context, name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	return runProgram(ctx, name, args...).Output()
 }
@@ -44,15 +47,150 @@ func probe(name string, args ...string) ([]byte, error) {
 // does not change its files under it. A question that gets no clear answer
 // counts as running too: the safe mistake is a switch that waits.
 func findClaude() bool {
+	running, clear := lookForClaude(context.Background())
+	return running || !clear
+}
+
+// lookForClaude is findClaude's look, and whether both answers were clear.
+func lookForClaude(ctx context.Context) (running, clear bool) {
 	var exit *exec.ExitError
-	switch _, err := probe("pgrep", "-x", "Claude"); {
+	switch _, err := probe(ctx, "pgrep", "-x", "Claude"); {
 	case err == nil:
-		return true
+		return true, true
 	case !errors.As(err, &exit) || exit.ExitCode() != 1: // 1 means no such process
-		return true
+		return false, false
 	}
-	out, err := probe("lsappinfo", "info", "-only", "pid", "-app", bundleID)
-	return err != nil || appPID(out) > 0
+	out, err := probe(ctx, "lsappinfo", "info", "-only", "pid", "-app", bundleID)
+	if err != nil {
+		return false, false
+	}
+	return appPID(out) > 0, true
+}
+
+// closedCheck is the look a switch takes before it reads Claude's files for
+// the backup and before each first write to them: nil when Claude is closed and
+// no program has config.json, its journal or the cookie store open. Claude
+// found running again is errSettingsChanged; programs that have the files
+// open are filesInUse, by name; an answer that was not clear is
+// errCheckFailed, or errCheckTimedOut when ctx ran out first. A running
+// Claude always has its cookie store open, however an update names it, and
+// a helper can hold the store a moment after Claude quit, so this also finds
+// what the look by name and ID cannot.
+func closedCheck(ctx context.Context, d desktop) error {
+	running, clear := lookForClaude(ctx)
+	if !clear {
+		return checkFailure(ctx)
+	}
+	if running {
+		return errSettingsChanged
+	}
+	users, clear := filesOpenBy(ctx, d)
+	switch {
+	case !clear:
+		return checkFailure(ctx)
+	case len(users) > 0:
+		return filesInUse{users}
+	}
+	return nil
+}
+
+// checkFailure is a look that got no clear answer: errCheckTimedOut when ctx
+// ran out, errCheckFailed otherwise.
+func checkFailure(ctx context.Context) error {
+	if ctx.Err() != nil {
+		return errCheckTimedOut
+	}
+	return errCheckFailed
+}
+
+// filesOpenBy asks lsof which programs have Claude's files open, the ones a
+// switch backs up and changes, and reports whether the answer was clear.
+// lsof gets all the time left in ctx, not probeTimeout: it looks at every
+// mounted file system, which takes longer than the other questions.
+//
+// lsof is asked only about the files that are there: it complains about a
+// missing one, and nobody can hold that. If a file came or went while lsof
+// looked, as the journals do while Claude saves, its answer was about other
+// files than are there now, so lsof is asked once more; a set that changes
+// again gets no clear answer.
+func filesOpenBy(ctx context.Context, d desktop) ([]string, bool) {
+	files, ok := filesThere(d)
+	for try := 0; ok && try < 2; try++ {
+		if len(files) == 0 {
+			return nil, true
+		}
+		users, clear := lsof(ctx, files)
+		if len(users) > 0 {
+			return users, true
+		}
+		var now []string
+		if now, ok = filesThere(d); ok && slices.Equal(now, files) {
+			return nil, clear
+		}
+		files = now
+	}
+	return nil, false
+}
+
+// filesThere lists the files of d a switch backs up that exist, and false
+// when that cannot be told.
+func filesThere(d desktop) ([]string, bool) {
+	var files []string
+	for _, f := range snapshotFiles(d) {
+		if _, err := os.Lstat(f); err == nil {
+			files = append(files, f)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, false
+		}
+	}
+	return files, true
+}
+
+// lsof asks lsof once which other programs have any of files open, by name.
+// The switcher itself does not count: it may be reading one of them for a
+// moment, as a usage check reads config.json.
+//
+// With -F pc it prints a "p<pid>" and a "c<name>" line for each program. It
+// exits with 0 when every file is open, the switcher's own included, and
+// with 1 when some or none are, so what it prints decides. Nobody else counts
+// only with one of those two exit codes and nothing on stderr, such as
+// "Permission denied": then it could not look at everything. -w leaves out
+// warnings that have nothing to do with these files, such as about a stale
+// network mount, which lsof would print on every run. -S 2 makes lsof give
+// up on a file system that does not answer, such as a network drive out of
+// reach, after 2 seconds instead of 15. Once ctx ends, a process lsof left
+// behind on such a drive keeps its output open for at most a second.
+//
+// lsof runs as the user, so it does not see the files of other users'
+// processes, such as root's; those count as nobody.
+func lsof(ctx context.Context, files []string) (users []string, clear bool) {
+	cmd := runProgram(ctx, "/usr/sbin/lsof", append([]string{"-S", "2", "-w", "-F", "pc", "--"}, files...)...)
+	cmd.WaitDelay = time.Second
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	self := "p" + strconv.Itoa(os.Getpid())
+	found, other := false, false
+	for line := range strings.Lines(string(out)) {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "p") {
+			other = line != self
+			found = found || other
+		} else if name, ok := strings.CutPrefix(line, "c"); ok && other && name != "" && !slices.Contains(users, name) {
+			users = append(users, name)
+		}
+	}
+	var exit *exec.ExitError
+	answered := err == nil || errors.As(err, &exit) && exit.ExitCode() == 1
+	switch {
+	case found && len(users) == 0:
+		return []string{tr("a program without a name", "一个没有名称的程序")}, true
+	case found:
+		return users, true
+	case answered && len(bytes.TrimSpace(stderr.Bytes())) == 0:
+		return nil, true
+	}
+	return nil, false
 }
 
 // appPID reads the pid from lsappinfo's `"pid"=123` answer, 0 when there is none.
@@ -80,7 +218,7 @@ func desktopProcesses() ([]uint32, string) {
 // runningApp is where the running Claude is installed, "" when macOS does
 // not say or the answer is not the path of an app.
 func runningApp() string {
-	out, err := probe("lsappinfo", "info", "-only", "bundlepath", "-app", bundleID)
+	out, err := probe(context.Background(), "lsappinfo", "info", "-only", "bundlepath", "-app", bundleID)
 	app := lsappinfoValue(out, "LSBundlePath")
 	if err != nil || !filepath.IsAbs(app) || !strings.HasSuffix(app, ".app") {
 		return ""

@@ -14,11 +14,14 @@ import (
 	"time"
 )
 
-// fakeProgramEnv makes the test binary act as a faked program: it prints the
-// value and exits with the code in fakeCodeEnv. See fakePrograms.
+// fakeProgramEnv makes the test binary act as a faked program: it waits for
+// fakeSlowEnv, prints the value, prints fakeStderrEnv on stderr and exits
+// with the code in fakeCodeEnv. See fakePrograms.
 const (
 	fakeProgramEnv = "CLAUDE_ACCOUNT_SWITCHER_FAKE_PROGRAM_OUT"
+	fakeStderrEnv  = "CLAUDE_ACCOUNT_SWITCHER_FAKE_PROGRAM_STDERR"
 	fakeCodeEnv    = "CLAUDE_ACCOUNT_SWITCHER_FAKE_PROGRAM_CODE"
+	fakeSlowEnv    = "CLAUDE_ACCOUNT_SWITCHER_FAKE_PROGRAM_SLOW"
 )
 
 // TestMain makes every test whose switch reaches the real Claude app, its
@@ -29,12 +32,19 @@ const (
 // anything without a token.
 func TestMain(m *testing.M) {
 	if out, ok := os.LookupEnv(fakeProgramEnv); ok {
+		slow, _ := time.ParseDuration(os.Getenv(fakeSlowEnv))
+		time.Sleep(slow)
 		fmt.Print(out)
+		fmt.Fprint(os.Stderr, os.Getenv(fakeStderrEnv))
 		code, _ := strconv.Atoi(os.Getenv(fakeCodeEnv))
 		os.Exit(code)
 	}
 	appData = func() desktop { panic("a test used the real Claude data folder; set the switcher's appDir") }
 	appRunning = func() bool { panic("a test asked whether the real Claude runs; call fakeApp") }
+	appClosed = func(context.Context, desktop) error {
+		panic("a test asked whether the real Claude's files are free; call fakeApp")
+	}
+	pause = func(time.Duration) { panic("a test waited on a real timer; call fakeApp") }
 	quitApp = func() error { panic("a test tried to quit the real Claude; call fakeApp") }
 	launchApp = func(string, ...string) error { panic("a test tried to start the real Claude; call fakeApp") }
 	restartLaunch = func() (string, []string) { panic("a test looked at how the real Claude was started; call fakeApp") }
@@ -80,6 +90,11 @@ type fakeClaudeApp struct {
 	atQuit, atLaunch [2]int
 	// later holds what freeLater was asked to run, and after how long.
 	later []delayed
+	// closed answers the look before the backup and before the first write
+	// to Claude's files, once Claude is not running; nil finds them free.
+	closed func(ctx context.Context) error
+	// pauses are the waits between looks, which take no time in a test.
+	pauses []time.Duration
 }
 
 // delayed is a call freeLater was asked to make.
@@ -123,16 +138,35 @@ func fakeApp(t *testing.T) *fakeClaudeApp {
 	t.Helper()
 	f := &fakeClaudeApp{d: desktop{dir: t.TempDir()}, projects: t.TempDir()}
 	oldRunning, oldQuit, oldLaunch, oldRestart, oldAwake, oldLater := appRunning, quitApp, launchApp, restartLaunch, keepAwake, freeLater
-	oldProjects, oldChoose := projectsDir, chooseChats
+	oldProjects, oldChoose, oldClosed, oldPause := projectsDir, chooseChats, appClosed, pause
 	t.Cleanup(func() {
 		appRunning, quitApp, launchApp, restartLaunch, keepAwake, freeLater = oldRunning, oldQuit, oldLaunch, oldRestart, oldAwake, oldLater
-		projectsDir, chooseChats = oldProjects, oldChoose
+		projectsDir, chooseChats, appClosed, pause = oldProjects, oldChoose, oldClosed, oldPause
 	})
 	projectsDir = func() string { return f.projects }
 	appRunning = func() bool {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		return f.running
+	}
+	// As on macOS, the look finds a running Claude too, through appRunning,
+	// which some tests replace.
+	appClosed = func(ctx context.Context, _ desktop) error {
+		if appRunning() {
+			return errSettingsChanged
+		}
+		f.mu.Lock()
+		closed := f.closed
+		f.mu.Unlock()
+		if closed == nil {
+			return nil
+		}
+		return closed(ctx)
+	}
+	pause = func(d time.Duration) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.pauses = append(f.pauses, d)
 	}
 	quitApp = func() error {
 		f.mu.Lock()
@@ -192,10 +226,13 @@ func fakeApp(t *testing.T) *fakeClaudeApp {
 	return f
 }
 
-// fakeProgram is what a faked program prints and its exit code.
+// fakeProgram is what a faked program prints, on stdout and stderr, its exit
+// code, and how long it takes before it answers.
 type fakeProgram struct {
-	out  string
-	code int
+	out    string
+	code   int
+	stderr string
+	slow   time.Duration
 }
 
 // fakePrograms answers programs run through runProgram from answers, keyed
@@ -215,7 +252,7 @@ func fakePrograms(t *testing.T, answers map[string]fakeProgram) func() []string 
 		mu.Unlock()
 		a := answers[name]
 		cmd := exec.CommandContext(ctx, os.Args[0])
-		cmd.Env = append(os.Environ(), fakeProgramEnv+"="+a.out, fakeCodeEnv+"="+strconv.Itoa(a.code))
+		cmd.Env = append(os.Environ(), fakeProgramEnv+"="+a.out, fakeStderrEnv+"="+a.stderr, fakeCodeEnv+"="+strconv.Itoa(a.code), fakeSlowEnv+"="+a.slow.String())
 		return cmd
 	}
 	return func() []string {
@@ -248,11 +285,11 @@ func twoAccounts(t *testing.T, f *fakeClaudeApp) *switcher {
 // A faked program prints its answer and exits with its code, on every
 // platform.
 func TestFakePrograms(t *testing.T) {
-	ran := fakePrograms(t, map[string]fakeProgram{"lookup": {out: "\"pid\"=42\n", code: 3}})
+	ran := fakePrograms(t, map[string]fakeProgram{"lookup": {out: "\"pid\"=42\n", code: 3, stderr: "lookup: a warning\n"}})
 	out, err := runProgram(context.Background(), "lookup", "-x", "Claude").Output()
 	var exit *exec.ExitError
-	if string(out) != "\"pid\"=42\n" || !errors.As(err, &exit) || exit.ExitCode() != 3 {
-		t.Fatalf("got %q, %v; want the answer and exit code 3", out, err)
+	if string(out) != "\"pid\"=42\n" || !errors.As(err, &exit) || exit.ExitCode() != 3 || string(exit.Stderr) != "lookup: a warning\n" {
+		t.Fatalf("got %q, %v; want the answer, the warning on stderr and exit code 3", out, err)
 	}
 	if err := runProgram(context.Background(), "other").Run(); err != nil {
 		t.Fatalf("a program without an answer failed: %v", err)

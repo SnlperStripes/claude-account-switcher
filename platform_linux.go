@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"log"
@@ -186,6 +187,11 @@ func desktopProcesses() ([]uint32, string) {
 func desktopRunning() bool {
 	return len(scanDesktop()) > 0
 }
+
+// closedCheck finds Claude's files free: only macOS looks for programs that
+// still have them open. Here a switch checks that Claude is not running,
+// helpers included, right before it changes them, as before.
+func closedCheck(context.Context, desktop) error { return nil }
 
 // quitDesktop asks the app to quit with SIGTERM, which Electron takes as a
 // clean quit. If it does not leave in time, every process is killed.

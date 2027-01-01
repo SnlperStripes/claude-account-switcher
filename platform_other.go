@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net"
@@ -29,6 +30,9 @@ func shellOpen(string)                     {}
 func autostartEnabled() bool               { return false }
 func setAutostart(bool) error              { return errUnsupported }
 func decryptValue([]byte) ([]byte, error)  { return nil, errUnsupported }
+
+// closedCheck finds Claude's files free where Claude does not run.
+func closedCheck(context.Context, desktop) error { return nil }
 
 func relaunchOutsideDesktop(string) bool { return false }
 func launch(string) error                { return errUnsupported }

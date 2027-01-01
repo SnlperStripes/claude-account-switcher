@@ -45,14 +45,14 @@ func sha256Hex(b []byte) string {
 // Claude saved last. The backup has the journal, so a failed switch puts it
 // back.
 //
-// closed reports whether Claude is still closed. Right before it writes
-// config.json or removes the journal, settleJournal checks that, and that
-// both files are still as it read them: someone may have started Claude
-// again, and Claude may have saved its settings since. Then the switch is
-// called off with errSettingsChanged. It reports whether it applied a
-// journal; when it did, config.json has changed even if it also returns an
-// error.
-func settleJournal(d desktop, closed func() bool) (bool, error) {
+// closed checks that Claude is still closed, and returns why not. Right
+// before it writes config.json or removes the journal, settleJournal checks
+// that, and that both files are still as it read them: someone may have
+// started Claude again, and Claude may have saved its settings since. Then
+// the switch is called off with closed's error, or errSettingsChanged. It
+// reports whether it applied a journal; when it did, config.json has changed
+// even if it also returns an error.
+func settleJournal(d desktop, closed func() error) (bool, error) {
 	j, err := os.ReadFile(d.journalPath())
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
@@ -68,20 +68,26 @@ func settleJournal(d desktop, closed func() bool) (bool, error) {
 	if !torn && !knownJournal(j) {
 		return false, errUnknownJournal
 	}
-	asRead := func() bool {
-		return closed() && sameFile(d.journalPath(), j, false) && sameFile(d.configPath(), cfg, noConfig)
+	asRead := func() error {
+		if err := closed(); err != nil {
+			return err
+		}
+		if !sameFile(d.journalPath(), j, false) || !sameFile(d.configPath(), cfg, noConfig) {
+			return errSettingsChanged
+		}
+		return nil
 	}
 	data, fits := journalFits(j, cfg, noConfig)
-	if !asRead() {
-		return false, errSettingsChanged
+	if err := asRead(); err != nil {
+		return false, err
 	}
 	if fits {
 		if err := writeFileAtomic(d.configPath(), data); err != nil {
 			return false, err
 		}
 		cfg, noConfig = data, false
-		if !asRead() {
-			return true, errSettingsChanged
+		if err := asRead(); err != nil {
+			return true, err
 		}
 	}
 	return fits, os.Remove(d.journalPath())

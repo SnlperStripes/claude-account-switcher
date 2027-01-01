@@ -16,11 +16,13 @@ import (
 var (
 	appData       = claudeDesktop
 	appRunning    = desktopRunning
+	appClosed     = closedCheck
 	quitApp       = quitDesktop
 	launchApp     = startDesktop
 	restartLaunch = desktopRestartLaunch
 	keepAwake     = holdAwake
 	freeLater     = func(wait time.Duration, free func()) { time.AfterFunc(wait, free) }
+	pause         = time.Sleep
 	projectsDir   = claudeProjectsDir
 	chooseChats   = chooseResume
 	readToken     = accessToken
