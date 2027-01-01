@@ -19,7 +19,7 @@ import (
 	"fyne.io/systray"
 )
 
-const version = "0.7.3"
+const version = "0.7.4"
 
 func main() {
 	// The dialog processes started by askInDialogProcess.

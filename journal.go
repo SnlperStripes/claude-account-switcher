@@ -18,8 +18,9 @@ import (
 //
 // followed by the data. Claude 20.12914 writes 64 dots instead of ".".
 //
-// On start, Claude puts a leftover journal into config.json, but only while config.json is still the file the journal was
-// written over ("-" when there was none); otherwise it drops the journal.
+// On start, Claude puts a leftover journal into config.json, but only while
+// config.json is still the file the journal was written over ("-" when there
+// was none); otherwise it drops the journal.
 // Claude can quit before its last save reaches config.json. A switch that
 // changes config.json then makes Claude drop that save, which shows up as
 // "Previous run did not exit cleanly".
