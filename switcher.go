@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -68,6 +69,9 @@ type State struct {
 	// NoRemoteTitles stops giving the remote sessions the titles of their
 	// chats, see keepRemoteTitles.
 	NoRemoteTitles bool `json:"noRemoteTitles,omitempty"`
+	// AlwaysContinue names chats, by title, that the app continues after
+	// every switch, also when the quit did not stop them. Set by hand.
+	AlwaysContinue []string `json:"alwaysContinue,omitempty"`
 }
 
 // switchCause says why a switch happened.
@@ -649,11 +653,18 @@ func (s *switcher) askResume(quitAt time.Time, running map[string]bool) {
 	uuid, err := s.app().activeAccount()
 	s.mu.Lock()
 	a := s.account(uuid)
+	always := s.st.AlwaysContinue
 	s.mu.Unlock()
 	if err != nil || a == nil {
 		return
 	}
 	cut := takeCutChats(s.app().sessionsDir(), a.UUID, a.Org, quitAt, running)
+	// These are not offered in the dialog: they continue whatever it answers.
+	pinned := markAlways(s.app().sessionsDir(), a.UUID, a.Org, quitAt, always)
+	cut = slices.DeleteFunc(cut, func(c cutChat) bool { return pinned[c.path] })
+	if len(pinned) > 0 {
+		log.Printf("%d chats set to always continue in %s", len(pinned), a.label())
+	}
 	if len(cut) == 0 {
 		return
 	}
