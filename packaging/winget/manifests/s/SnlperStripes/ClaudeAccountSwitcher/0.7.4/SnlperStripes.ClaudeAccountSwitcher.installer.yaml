@@ -1,13 +1,13 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.12.0.schema.json
 PackageIdentifier: SnlperStripes.ClaudeAccountSwitcher
-PackageVersion: 0.7.3
+PackageVersion: 0.7.4
 InstallerType: portable
 Commands:
   - claude-account-switcher
-ReleaseDate: 2026-12-22
+ReleaseDate: 2027-01-01
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/SnlperStripes/claude-account-switcher/releases/download/v0.7.3/claude-account-switcher-windows-amd64.exe
-    InstallerSha256: 2CC1C4C9FC15203D2A92408E9B67F05584F9D58D4F8067A1B3BDFF1AECA02B96
+    InstallerUrl: https://github.com/SnlperStripes/claude-account-switcher/releases/download/v0.7.4/claude-account-switcher-windows-amd64.exe
+    InstallerSha256: 52D00C85C09F355B61CB2FE9A23A20B0223B4091A5BC73CE078F50A60C2320DA
 ManifestType: installer
 ManifestVersion: 1.12.0
