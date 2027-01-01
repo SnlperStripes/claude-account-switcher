@@ -16,8 +16,9 @@ import (
 //
 //	<sha256 of the data> <sha256 of the config.json it was written over> <same, or ".">
 //
-// followed by the data. On start, Claude puts a leftover journal into
-// config.json, but only while config.json is still the file the journal was
+// followed by the data. Claude 20.12914 writes 64 dots instead of ".".
+//
+// On start, Claude puts a leftover journal into config.json, but only while config.json is still the file the journal was
 // written over ("-" when there was none); otherwise it drops the journal.
 // Claude can quit before its last save reaches config.json. A switch that
 // changes config.json then makes Claude drop that save, which shows up as
@@ -118,9 +119,9 @@ func (unknownJournal) Error() string {
 
 // knownJournal reports whether j starts with the header line Claude writes:
 // the data's digest and one or more digests of the file it was written over,
-// each a hex SHA-256, "-" for no file, or "." for none. A journal without a
-// whole first line is torn, and Claude drops it; settleJournal checks for that
-// first.
+// each a hex SHA-256, "-" for no file, or only dots for none. A journal
+// without a whole first line is torn, and Claude drops it; settleJournal
+// checks for that first.
 func knownJournal(j []byte) bool {
 	head, _, ok := bytes.Cut(j, []byte("\n"))
 	if !ok {
@@ -131,12 +132,14 @@ func knownJournal(j []byte) bool {
 		return false
 	}
 	for _, f := range fields[1:] {
-		if f != "-" && f != "." && !isDigest(f) {
+		if f != "-" && !isDots(f) && !isDigest(f) {
 			return false
 		}
 	}
 	return true
 }
+
+func isDots(s string) bool { return s != "" && strings.Trim(s, ".") == "" }
 
 func isDigest(s string) bool {
 	if len(s) != 2*sha256.Size {

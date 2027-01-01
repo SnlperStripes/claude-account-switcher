@@ -50,6 +50,9 @@ func TestSettleJournal(t *testing.T) {
 	}{
 		{"last save not in config.json yet", ptr(old), journal(last, sha256Hex([]byte(old))), ptr(last)},
 		{"written over the second digest", ptr(old), journal(last, sha256Hex([]byte("an older file")), sha256Hex([]byte(old))), ptr(last)},
+		// Claude 20.12914 fills the unused field with 64 dots (#120).
+		{"64 dots, last save not in config.json yet", ptr(old), journal(last, sha256Hex([]byte(old)), strings.Repeat(".", 64)), ptr(last)},
+		{"64 dots, already in config.json", ptr(last), journal(last, sha256Hex([]byte(old)), strings.Repeat(".", 64)), nil},
 		{"no config.json before", nil, journal(last, "-"), ptr(last)},
 		{"data with a byte order mark", ptr(old), journal(bom, sha256Hex([]byte(old))), ptr(bom)},
 		{"already in config.json", ptr(last), journal(last, sha256Hex([]byte(old))), nil},
@@ -98,6 +101,7 @@ func TestUnknownJournalIsLeftAlone(t *testing.T) {
 		"no header line":     last,
 		"other digest":       "sha512:" + strings.Repeat("ab", 64) + " " + sha256Hex([]byte(old)) + "\n" + last,
 		"versioned header":   "v2 " + journal(last, sha256Hex([]byte(old))),
+		"empty base field":   sha256Hex([]byte(last)) + "  " + sha256Hex([]byte(old)) + "\n" + last,
 		"unknown base field": sha256Hex([]byte(last)) + " base:" + sha256Hex([]byte(old)) + "\n" + last,
 	} {
 		t.Run(name, func(t *testing.T) {
